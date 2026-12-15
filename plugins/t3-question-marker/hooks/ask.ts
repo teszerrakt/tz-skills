@@ -4,13 +4,19 @@
 // Every failure path allows the ask.
 import { existsSync, readFileSync } from 'node:fs'
 import type { Env } from './t3.ts'
+import { blocksOf, entries, turnStart, type Block, type Entry } from './transcript.ts'
 
-type Option = { label?: string }
-type Question = { question?: string; options?: Option[] }
-export type AskInput = { tool_name?: string; tool_input?: { questions?: Question[] }; transcript_path?: string }
+type AskInput = {
+  tool_name?: string
+  tool_input?: { questions?: { question?: string; options?: { label?: string }[] }[] }
+  transcript_path?: string
+}
 
-type Block = { type?: string; text?: string; name?: string; input?: { title?: string; html?: string; path?: string } }
-type Entry = { type?: string; isMeta?: boolean; message?: { content?: unknown } }
+/** One question as the picker would show it. */
+export type Asked = { question: string; labels: string[] }
+export type Card = { title: string; text: string }
+/** What the user has been shown since their last prompt: each card, and the reply's text. */
+export type Shown = { cards: Card[]; texts: string[] }
 
 const Q_NUMBER = /^Q(\d+)\b/
 const LETTERED = /^[A-Z] — /
@@ -18,52 +24,30 @@ const RECOMMENDED = '(Recommended)'
 // Two `"key": value` pairs on one line: a JSON object that was not pretty-printed.
 const ONE_LINE_JSON = /"[^"\n]+"[ \t]*:[ \t]*[^,\n]+,[ \t]*"[^"\n]+"[ \t]*:/
 
-/** What the turn so far holds: each card's title and text, and the reply's text. */
-export type Turn = { cards: { title: string; text: string }[]; texts: string[] }
-
-function parse(line: string): Entry | undefined {
-  try {
-    return JSON.parse(line) as Entry
-  } catch {
-    return undefined
-  }
-}
-
-function blocks(entry: Entry): Block[] {
-  const content = entry.message?.content
-  if (typeof content === 'string') return [{ type: 'text', text: content }]
-  return Array.isArray(content) ? (content as Block[]) : []
-}
-
-const typed = (entry: Entry) => entry.type === 'user' && entry.isMeta !== true && blocks(entry).some((b) => b.type === 'text' && b.text)
-
-/** The cards and reply text since the user's last typed prompt. */
-export function currentTurn(jsonl: string): Turn {
-  const entries = jsonl
-    .split('\n')
-    .filter((l) => l.trim())
-    .map(parse)
-    .filter((e): e is Entry => !!e)
-  const start = entries.findLastIndex(typed)
-  const turn: Turn = { cards: [], texts: [] }
-  for (const entry of entries.slice(start + 1)) {
+export function shownThisTurn(list: Entry[]): Shown {
+  const shown: Shown = { cards: [], texts: [] }
+  for (const entry of list.slice(turnStart(list) + 1)) {
     if (entry.type !== 'assistant') continue
-    for (const block of blocks(entry)) {
-      if (block.type === 'text' && block.text) turn.texts.push(block.text)
-      if (block.type === 'tool_use' && block.name?.endsWith('html_render')) {
-        const path = block.input?.path
-        const html = block.input?.html ?? (path && existsSync(path) ? readFileSync(path, 'utf8') : '')
-        turn.cards.push({ title: block.input?.title ?? '', text: htmlText(html) })
-      }
+    for (const block of blocksOf(entry)) {
+      if (block.type === 'text' && block.text) shown.texts.push(block.text)
+      const card = cardOf(block)
+      if (card) shown.cards.push(card)
     }
   }
-  return turn
+  return shown
+}
+
+function cardOf(block: Block): Card | undefined {
+  if (block.type !== 'tool_use' || !block.name?.endsWith('html_render')) return undefined
+  const { title, html, path } = block.input ?? {}
+  const source = typeof html === 'string' ? html : typeof path === 'string' && existsSync(path) ? readFileSync(path, 'utf8') : ''
+  return { title: typeof title === 'string' ? title : '', text: htmlText(source) }
 }
 
 /** HTML as the reader sees it, line by line: tags dropped, entities decoded. */
 export function htmlText(html: string): string {
   return html
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<(style|script)[\s\S]*?<\/\1>/gi, '')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<[^>]+>/g, '')
     .replace(/&quot;/g, '"')
@@ -73,25 +57,24 @@ export function htmlText(html: string): string {
     .replace(/&amp;/g, '&')
 }
 
-/** Every rule the ask breaks, one line each; empty when it may go ahead. */
-export function problems(questions: Question[], turn: Turn, inT3: boolean): string[] {
+/** Every rule the ask breaks, one line each; empty when it may go ahead. Cards are required only in T3. */
+export function problems(asked: Asked[], shown: Shown, inT3: boolean): string[] {
   const out: string[] = []
-  for (const q of questions) {
-    const text = q.question ?? ''
-    const n = Q_NUMBER.exec(text)?.[1]
-    const name = n ? `Q${n}` : `"${text.slice(0, 40)}"`
+  for (const { question, labels } of asked) {
+    const n = Q_NUMBER.exec(question)?.[1]
+    const name = n ? `Q${n}` : `"${question.slice(0, 40)}"`
     if (!n) out.push(`${name} has no Q-number: start it "Q<n> — ", numbered across the thread.`)
-    const labels = (q.options ?? []).map((o) => o.label ?? '')
     if (labels.some((l) => !LETTERED.test(l))) out.push(`${name}: label every option "A — …", "B — …" in card order.`)
     if (labels.filter((l) => l.includes(RECOMMENDED)).length !== 1) out.push(`${name}: mark exactly one option "${RECOMMENDED}".`)
-    if (inT3 && n && !turn.cards.some((c) => Q_NUMBER.exec(c.title)?.[1] === n)) {
+    if (inT3 && n && !shown.cards.some((c) => Q_NUMBER.exec(c.title)?.[1] === n)) {
       out.push(`${name} has no card this turn: render it with html_render, titled "${name} — …", before asking.`)
     }
   }
-  for (const card of turn.cards) {
+  for (const card of shown.cards) {
     if (ONE_LINE_JSON.test(card.text)) out.push(`card "${card.title}" has JSON with two or more fields on one line: one field per line.`)
   }
-  if (turn.texts.some((t) => ONE_LINE_JSON.test(t))) out.push('the reply has JSON with two or more fields on one line: one field per line.')
+  if (shown.texts.some((t) => ONE_LINE_JSON.test(t)))
+    out.push('the reply has JSON with two or more fields on one line: one field per line.')
   return out
 }
 
@@ -104,9 +87,13 @@ export function run(stdin: string, env: Env = process.env): string {
     return ''
   }
   if (input.tool_name !== 'AskUserQuestion') return ''
+  const asked = (input.tool_input?.questions ?? []).map((q) => ({
+    question: q.question ?? '',
+    labels: (q.options ?? []).map((o) => o.label ?? ''),
+  }))
   const path = input.transcript_path
-  const turn = path && existsSync(path) ? currentTurn(readFileSync(path, 'utf8')) : { cards: [], texts: [] }
-  const found = problems(input.tool_input?.questions ?? [], turn, !!env.T3CODE_THREAD_ID)
+  const shown = shownThisTurn(path && existsSync(path) ? entries(readFileSync(path, 'utf8')) : [])
+  const found = problems(asked, shown, !!env.T3CODE_THREAD_ID)
   if (found.length === 0) return ''
   return JSON.stringify({
     hookSpecificOutput: {

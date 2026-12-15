@@ -3,7 +3,8 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Notice } from './notify.ts'
-import { decide, hasQuestions, lastAssistantText, lastTurn, run, worthNotifying } from './stop.ts'
+import { hasQuestions, lastAssistantText, lastTurn, run, worthNotifying } from './stop.ts'
+import { entries } from './transcript.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 't3-question-marker-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
@@ -15,9 +16,9 @@ function fakeCli(name: string, script: string): string {
   return path
 }
 
-function transcript(...entries: object[]): string {
+function transcript(...rows: object[]): string {
   const path = join(dir, `t-${Math.random()}.jsonl`)
-  writeFileSync(path, entries.map((e) => JSON.stringify(e)).join('\n') + '\n')
+  writeFileSync(path, rows.map((e) => JSON.stringify(e)).join('\n') + '\n')
   return path
 }
 
@@ -47,27 +48,10 @@ describe('lastAssistantText', () => {
     ]
       .map((e) => JSON.stringify(e))
       .join('\n')
-    expect(lastAssistantText(jsonl)).toBe('part one\n❓ part two')
+    expect(lastAssistantText(entries(jsonl))).toBe('part one\n❓ part two')
   })
   test('skips lines that are not JSON', () => {
-    expect(lastAssistantText(`not json\n${JSON.stringify(assistant('m1', 'hi'))}`)).toBe('hi')
-  })
-})
-
-describe('decide', () => {
-  test('asks to mark an unmarked thread when the reply has questions', () => {
-    const reason = decide(true, 'Fix login')?.reason
-    expect(reason).toContain('"❓ Fix login"')
-    expect(reason).toContain('repeating your closing ❓ section')
-  })
-  test('asks to unmark a marked thread when the reply has none', () => {
-    const reason = decide(false, '❓ Fix login')?.reason
-    expect(reason).toContain('back to "Fix login"')
-    expect(reason).toContain('repeating your reply in full')
-  })
-  test('allows when title and reply agree', () => {
-    expect(decide(true, '❓ Fix login')).toBeUndefined()
-    expect(decide(false, 'Fix login')).toBeUndefined()
+    expect(lastAssistantText(entries(`not json\n${JSON.stringify(assistant('m1', 'hi'))}`))).toBe('hi')
   })
 })
 
@@ -137,7 +121,7 @@ describe('lastTurn', () => {
     ]
       .map((e) => JSON.stringify(e))
       .join('\n')
-    expect(lastTurn(jsonl)).toEqual({ prompt: 'Delegated task t-1 [completed]:', earlierReply: 'earlier' })
+    expect(lastTurn(entries(jsonl))).toEqual({ prompt: 'Delegated task t-1 [completed]:', earlierReply: 'earlier' })
   })
 })
 

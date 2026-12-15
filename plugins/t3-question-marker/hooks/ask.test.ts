@@ -2,7 +2,8 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { currentTurn, htmlText, problems, run } from './ask.ts'
+import { htmlText, problems, run, shownThisTurn } from './ask.ts'
+import { entries } from './transcript.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 't3-question-marker-ask-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
@@ -13,17 +14,20 @@ const card = (title: string, html: string) => ({
   type: 'assistant',
   message: { content: [{ type: 'tool_use', name: 'mcp__t3-code__html_render', input: { title, html, height: 400 } }] },
 })
-const jsonl = (...entries: object[]) => entries.map((e) => JSON.stringify(e)).join('\n')
+const jsonl = (...rows: object[]) => rows.map((e) => JSON.stringify(e)).join('\n')
 
-const good = {
+const goodInput = {
   question: 'Q7 — Keep the old endpoint?',
   options: [{ label: 'A — Keep it (Recommended)' }, { label: 'B — Drop it' }],
 }
+const good = { question: goodInput.question, labels: goodInput.options.map((o) => o.label) }
 const pretty = '<pre>{\n  "total": "1.00",\n  "currency": "IDR"\n}</pre>'
 
-describe('currentTurn', () => {
+describe('shownThisTurn', () => {
   test('takes cards and text after the last typed prompt only', () => {
-    const turn = currentTurn(jsonl(prompt('old'), card('Q1 — old', 'x'), prompt('now'), card('Q7 — new', '<b>hi</b>'), say('Recorded.')))
+    const turn = shownThisTurn(
+      entries(jsonl(prompt('old'), card('Q1 — old', 'x'), prompt('now'), card('Q7 — new', '<b>hi</b>'), say('Recorded.'))),
+    )
     expect(turn.cards).toEqual([{ title: 'Q7 — new', text: 'hi' }])
     expect(turn.texts).toEqual(['Recorded.'])
   })
@@ -34,13 +38,13 @@ describe('currentTurn', () => {
       type: 'assistant',
       message: { content: [{ type: 'tool_use', name: 'mcp__t3-code__html_render', input: { title: 'Q7', path } }] },
     }
-    expect(currentTurn(jsonl(prompt('go'), entry)).cards[0]?.text).toBe('from file')
+    expect(shownThisTurn(entries(jsonl(prompt('go'), entry))).cards[0]?.text).toBe('from file')
   })
 })
 
 describe('htmlText', () => {
-  test('drops tags and styles, decodes quotes', () => {
-    expect(htmlText('<style>a{b:c}</style><td>&quot;a&quot;: 1,</td>')).toBe('"a": 1,')
+  test('drops tags, styles and scripts, decodes quotes', () => {
+    expect(htmlText('<style>a{b:c}</style><script>x={"a":1,"b":2}</script><td>&quot;a&quot;: 1,</td>')).toBe('"a": 1,')
   })
 })
 
@@ -60,11 +64,11 @@ describe('problems', () => {
     expect(problems([good], { cards: [{ title: 'Q7 (revised) — Keep?', text: '' }], texts: [] }, true)).toEqual([])
   })
   test('no Q-number, unlettered options, no recommendation', () => {
-    const found = problems([{ question: 'Keep it?', options: [{ label: 'Yes' }, { label: 'No' }] }], withCard, false)
+    const found = problems([{ question: 'Keep it?', labels: ['Yes', 'No'] }], withCard, false)
     expect(found).toHaveLength(3)
   })
   test('two recommended options are one too many', () => {
-    const q = { question: 'Q7 — Keep?', options: [{ label: 'A — Keep (Recommended)' }, { label: 'B — Drop (Recommended)' }] }
+    const q = { question: 'Q7 — Keep?', labels: ['A — Keep (Recommended)', 'B — Drop (Recommended)'] }
     expect(problems([q], withCard, false)[0]).toContain('exactly one')
   })
   test('one-line JSON in a card or the reply is blocked; pretty JSON is not', () => {
@@ -74,9 +78,9 @@ describe('problems', () => {
   })
 })
 
-const transcript = (...entries: object[]) => {
+const transcript = (...rows: object[]) => {
   const path = join(dir, `t-${Math.random()}.jsonl`)
-  writeFileSync(path, jsonl(...entries))
+  writeFileSync(path, jsonl(...rows))
   return path
 }
 const ask = (questions: object[], path: string) =>
@@ -84,12 +88,12 @@ const ask = (questions: object[], path: string) =>
 
 describe('run', () => {
   test('denies with every problem listed', () => {
-    const out = JSON.parse(run(ask([good], transcript(prompt('go'))), { T3CODE_THREAD_ID: 't1' }))
+    const out = JSON.parse(run(ask([goodInput], transcript(prompt('go'))), { T3CODE_THREAD_ID: 't1' }))
     expect(out.hookSpecificOutput.permissionDecision).toBe('deny')
     expect(out.hookSpecificOutput.permissionDecisionReason).toContain('Q7 has no card')
   })
   test('allows a good ask', () => {
-    expect(run(ask([good], transcript(prompt('go'), card('Q7 — Keep?', pretty))), { T3CODE_THREAD_ID: 't1' })).toBe('')
+    expect(run(ask([goodInput], transcript(prompt('go'), card('Q7 — Keep?', pretty))), { T3CODE_THREAD_ID: 't1' })).toBe('')
   })
   test('ignores other tools and bad stdin', () => {
     expect(run(JSON.stringify({ tool_name: 'Bash' }), {})).toBe('')
