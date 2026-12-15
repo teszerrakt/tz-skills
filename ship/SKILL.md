@@ -91,7 +91,7 @@ Then diff the criteria against the frames, the code and the migrations. On the b
 
 **Apply documented precedence first.** The config and the repo's own docs settle most conflicts — a rule that says the design file wins over ticket prose resolves every colour and spacing disagreement without asking anyone. What survives precedence is the **residue**.
 
-Put the residue to the user as a **questions section** and write nothing until it is answered:
+Put the residue to the user as a **questions section**, in exactly this shape, and write nothing until it is answered:
 
 ```markdown
 Q1 — Show decimals on a rupiah amount?
@@ -106,7 +106,7 @@ B — Yes: reads `82.850.000,00`, as the currency master seeds it
 ✨ Recommendation: B — the master owns this
 ```
 
-At most four questions. A conflict a precedence rule already settles is **not** a question: resolve it silently and record it with its rule. A settled conflict in the section trains the reader to skim it.
+At most four questions. **The questions close the reply, with nothing after them**, not even what happens once they are answered: a reader looks at the end of a reply, and text below reads as more explanation. A conflict a precedence rule already settles is **not** a question: resolve it silently and record it with its rule. A settled conflict in the section trains the reader to skim it.
 
 An empty residue continues the run unattended and writes no section.
 

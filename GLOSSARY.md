@@ -15,7 +15,7 @@ A file of runnable checks, written before the work starts, that decides whether 
 _Avoid_: checklist, definition of done
 
 **Questions section**:
-The one shape a skill uses to ask a human anything, set by the `question-marker` skill (t3-question-marker plugin); follow that skill when it is installed. Without it: per question, `Q<n> — <question>`, context showing every option, lettered options `A — …` one per line, and `✨ Recommendation: <letter> — <why>`; at most four; then the agent's question picker, where it has one. No review vocabulary.
+The one shape a skill uses to ask a human anything, set by the `question-marker` skill (t3-question-marker plugin); follow that skill when it is installed. Without it: per question, `Q<n> — <question>`, context showing every option, lettered options `A — …` one per line, and `✨ Recommendation: <letter> — <why>`; at most four; then the agent's question picker, where it has one, or else the questions close the reply with nothing after them. No review vocabulary.
 
 **Options are not a table.** A terminal renders `<br>` literally, so a table cell cannot hold one option per line. Context may be a table.
 
