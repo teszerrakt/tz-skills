@@ -443,7 +443,7 @@ which is the case that changes abort 6.
 ## Built
 
 - `ship-epic/SKILL.md` — the epic driver.
-- `CONTEXT.md` — `takeable`, `wave` and `park` added to the delivery glossary.
+- `GLOSSARY.md` — `takeable`, `wave` and `park` added to the delivery glossary.
 - `setup-tz-skills/references/config-delivery.md` — a `### Parallel runs`
   subsection holding the keys this skill reads and `/ship` does not.
 - Backend tickets: `Max sessions`, `Backend ports`, the test lock, migration

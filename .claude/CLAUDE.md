@@ -10,7 +10,7 @@ The five default roles, each label string equal to its name. See `docs/agents/tr
 
 ### Domain docs
 
-Single-context: root `CONTEXT.md` plus `docs/adr/`. See `docs/agents/domain.md`.
+Single-context: root `GLOSSARY.md` plus `docs/adr/`. See `docs/agents/domain.md`.
 
 ## Writing skills
 

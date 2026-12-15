@@ -228,7 +228,7 @@ about the residue:
 Write nothing until the residue is answered. If the residue is empty, continue
 unattended.
 
-**The residue is asked as a questions section**, defined in `CONTEXT.md`. The
+**The residue is asked as a questions section**, defined in `GLOSSARY.md`. The
 earlier design printed it as a JSONC block keyed by field name — the wrong
 artefact for the one step here that stops and waits for a person. A reader who
 must decode `{"field": "IDR decimal_places", "rule": null}` to learn they are
