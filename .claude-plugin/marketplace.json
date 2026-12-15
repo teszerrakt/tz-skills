@@ -16,7 +16,7 @@
     {
       "name": "t3-question-marker",
       "source": "./plugins/t3-question-marker",
-      "description": "Marks a T3 Code thread's title with ❓ while the agent's last reply ends with open questions"
+      "description": "One shape for every question an agent asks: cards in T3 Code, then the question picker, checked by a hook"
     }
   ]
 }

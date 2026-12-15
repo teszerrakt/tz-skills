@@ -1,7 +1,7 @@
 {
   "name": "t3-question-marker",
-  "version": "0.2.0",
-  "description": "Marks a T3 Code thread's title with ❓ while the agent's last reply ends with open questions",
+  "version": "0.3.0",
+  "description": "One shape for every question an agent asks: cards in T3 Code, then the question picker, checked by a hook",
   "author": { "name": "teszerrakt" },
   "repository": "https://github.com/teszerrakt/tz-skills",
   "license": "MIT"

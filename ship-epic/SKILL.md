@@ -55,7 +55,7 @@ Read `## Delivery` from `.claude/delivery.md` — the same section `/tz-skills:s
 | Push stagger | the CI's start limit per minute, and how many jobs one push starts | push when ready |
 | CI starts | the command that counts CI job starts per PR | the report shows none |
 
-A repo with no `## Delivery` section: offer `/tz-skills:setup-tz-skills` once, then ask for the values with a **questions section**: one `## ❓ Needs your call` section closing the reply, a block per question with one option per bullet, a `✨` recommendation and one `Asked because:` line; at most four, never a table.
+A repo with no `## Delivery` section: offer `/tz-skills:setup-tz-skills` once, then ask for the values as a **questions section** (GLOSSARY.md).
 
 ## Selection
 
