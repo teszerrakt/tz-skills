@@ -1,14 +1,14 @@
 #!/usr/bin/env bun
-// UserPromptSubmit hook: tells the agent how to keep a T3 Code thread's `❓ ` title mark right before it replies,
-// so the Stop hook rarely has to block (a blocked stop makes the agent's last message a rename, hiding its reply).
-// A marked title means the user just answered: the agent removes the mark first. Every failure path adds nothing.
+// UserPromptSubmit hook: asks the agent to open its reply with a notification-ready sentence, and clears a leftover
+// `❓ ` title mark. Claude asks through AskUserQuestion, which T3 marks as waiting itself; `marking` (the title-mark
+// instructions) stays for the Antigravity adapter, whose question tool T3 may not mark. Every failure path adds nothing.
 import { BODY_MAX } from './notify.ts'
 import { cliPath, isMarked, isPlaceholder, MARK, RENAME_TOOL, threadInfo, unmarked, type Env } from './t3.ts'
 
 type Output = { hookSpecificOutput: { hookEventName: 'UserPromptSubmit'; additionalContext: string } }
 
 /** The context to add for a thread titled `title`; `notifies` is false for a worker, whose parent reports for it. */
-export function contextFor(title: string, notifies = true): string {
+export function contextFor(title: string, notifies = true, marking = true): string {
   const lines = [`t3-question-marker: this T3 thread is titled "${title}".`]
   if (notifies) {
     lines.push(
@@ -20,6 +20,7 @@ export function contextFor(title: string, notifies = true): string {
       `Its ${MARK.trim()} mark is from questions the user has now answered: before anything else, rename it to "${unmarked(title)}" with ${RENAME_TOOL}.`,
     )
   }
+  if (!marking) return lines.join(' ')
   const target = isPlaceholder(title)
     ? `"${MARK}<a 3–6 word title for this thread>" (the current title is just the truncated first message)`
     : `"${MARK}${unmarked(title)}"`
@@ -35,7 +36,7 @@ export function run(env: Env = process.env): string {
   if (!threadId) return ''
   const thread = threadInfo(threadId, cliPath(env))
   if (!thread) return ''
-  const context = contextFor(thread.title, !thread.parentThreadId)
+  const context = contextFor(thread.title, !thread.parentThreadId, false)
   const output: Output = { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: context } }
   return JSON.stringify(output)
 }

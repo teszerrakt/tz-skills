@@ -75,7 +75,7 @@ Mods are Claude Code plugins with hooks, installed from the same marketplace.
 | Mod | What it does |
 | --- | ------------ |
 | [`show-media`](plugins/show-media/README.md) | Shows images, videos and GIFs in a pane beside the chat (kitty or Ghostty) |
-| [`t3-question-marker`](plugins/t3-question-marker/README.md) | In T3 Code, keeps a `❓ ` prefix on the thread title while the last reply ends with open questions |
+| [`t3-question-marker`](plugins/t3-question-marker/README.md) | One shape for every question an agent asks: cards in T3 Code, then the question picker, checked by a hook |
 
 ```
 /plugin install show-media@tz-skills

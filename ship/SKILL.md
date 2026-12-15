@@ -94,19 +94,19 @@ Then diff the criteria against the frames, the code and the migrations. On the b
 Put the residue to the user as a **questions section** and write nothing until it is answered:
 
 ```markdown
-## ❓ Needs your call
+Q1 — Show decimals on a rupiah amount?
 
-**Q1 — Show decimals on a rupiah amount?**
+Context: the ticket says 0 places; the currency migration seeds 2.
+No precedence rule covers ticket-versus-migration.
 
-- **No** — reads `82.850.000`, as the ticket writes it
-- **Yes** — reads `82.850.000,00`, as the currency master seeds it
+Options
+A — No: reads `82.850.000`, as the ticket writes it
+B — Yes: reads `82.850.000,00`, as the currency master seeds it
 
-✨ **Yes** — the master owns this
-
-Asked because: the ticket says 0 places, the currency migration seeds 2. No precedence rule covers ticket-versus-migration.
+✨ Recommendation: B — the master owns this
 ```
 
-At most four questions, never a table: a terminal renders `<br>` literally. **The section closes the reply, with nothing after it**, not even what happens once it is answered: a reader looks at the end of a reply, and text below the section reads as more explanation. A conflict a precedence rule already settles is **not** a question: resolve it silently and record it with its rule. A settled conflict in the section trains the reader to skim it.
+At most four questions. A conflict a precedence rule already settles is **not** a question: resolve it silently and record it with its rule. A settled conflict in the section trains the reader to skim it.
 
 An empty residue continues the run unattended and writes no section.
 

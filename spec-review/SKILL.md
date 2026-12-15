@@ -191,16 +191,16 @@ Never post anywhere automatically. The findings split by audience, and one half 
 **Close the reply with a questions section**. Every `AMBIGUOUS` row, and every `MISSING` row the user must rule on, one block each — after the verdict, the ledger and the prose, as the last thing in the reply. The reader needs the ledger to answer, and a chat client leaves the reply scrolled to its end: a question at the top is scrolled past before it can be answered, and one in the middle reads as part of the explanation.
 
 ```markdown
-## ❓ Needs your call
+Q1 — On an empty list, show nothing or "no results"?
 
-**Q1 — On an empty list, show nothing or "no results"?**
+Context: the ticket says "handle no rows", which reads both ways.
+[frame crop: the empty state as drawn, with its Figma link]
 
-- **Nothing** — blank area, as the ticket's wording implies
-- **Message** — says the search worked and found none, as the frame draws
+Options
+A — Nothing: a blank area, as the ticket's wording implies
+B — Message: says the search worked and found none, as the frame draws
 
-✨ **Message** — the frame is the later word
-
-Asked because: the ticket says "handle no rows", which reads both ways.
+✨ Recommendation: B — the frame is the later word
 ```
 
 The row's file, class and both quoted readings stay in the ledger tables above, never in the question. A reader who cannot picture the choice at a glance cannot make it, and deciding it is the only reason the row exists.

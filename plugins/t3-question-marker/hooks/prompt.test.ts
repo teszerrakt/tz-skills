@@ -37,6 +37,9 @@ describe('run', () => {
     expect(out.hookSpecificOutput.hookEventName).toBe('UserPromptSubmit')
     expect(out.hookSpecificOutput.additionalContext).toContain('rename it to "Fix login"')
   })
+  test('in Claude, never asks to mark the title (AskUserQuestion marks the thread itself)', () => {
+    expect(contextOf(fakeCli('Fix login'))).not.toContain('rename the thread to')
+  })
   test('asks for a short headline, except in a worker thread', () => {
     expect(contextOf(fakeCli('Fix login'))).toContain('at most 100 characters')
     expect(contextOf(fakeCli('TRA-1 worker', 'epic-1'))).not.toContain('at most 100 characters')
