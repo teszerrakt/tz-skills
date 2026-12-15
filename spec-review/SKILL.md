@@ -16,7 +16,7 @@ This skill does not review code quality. `/code-review` (CodeRabbit) owns that a
 
 ## Vocabulary
 
-The terms below are defined in [CONTEXT.md](https://github.com/teszerrakt/tz-skills/blob/main/CONTEXT.md): **contract**, **ledger row**, **prohibition row**, **anchor**, **stray**, **implied**, **ambiguous**, **declared deferral**, **verdict**, **questions section**.
+The terms below are defined in [GLOSSARY.md](https://github.com/teszerrakt/tz-skills/blob/main/GLOSSARY.md): **contract**, **ledger row**, **prohibition row**, **anchor**, **stray**, **implied**, **ambiguous**, **declared deferral**, **verdict**, **questions section**.
 
 ## Config
 

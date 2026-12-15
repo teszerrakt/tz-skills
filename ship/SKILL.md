@@ -184,7 +184,7 @@ Two agents in parallel, each told to report and never edit (both hold a shell, s
 | `tz-skills:tz-simplify-reviewer` | code that can be deleted or collapsed |
 | `tz-skills:tz-altitude-reviewer` | work sitting at the wrong layer, and root causes worth their own ticket |
 
-Both briefs carry the diff range, the standards doc paths from `.claude/fe-design-map.md` — and on the backend track, the backend's own conventions file — and the **comment budget**: a comment exists only to state a constraint the code cannot show; flag every comment that restates its next line.
+Both briefs carry the diff range, the standards doc paths from `.claude/fe-design-map.md` — plus the repo-root `CODING_STANDARDS.md` or `CONTRIBUTING.md` when one exists, and on the backend track, the backend's own conventions file — and the **comment budget**: a comment exists only to state a constraint the code cannot show; flag every comment that restates its next line.
 
 Done when every finding is applied, or refused with a stated reason that step 11 carries into the body.
 
