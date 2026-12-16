@@ -14,9 +14,10 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { hostname } from 'node:os'
 import { basename, dirname, isAbsolute, join, normalize, resolve } from 'node:path'
 import { BLOCK_LABELS, type BlockLabel, type Bullet, type Doc, type Image, type Item, type Kind, type Variant } from './lib/doc.ts'
+import { cropFile, cropNode } from './lib/crops.ts'
 import { readJson } from './lib/json.ts'
 import { slugify } from './lib/names.ts'
-import { nodeFile, nodeKey, resolveNodes, type ScreenWidths, screenKeys } from './lib/nodes.ts'
+import { nodeKey, resolveNodes, type ScreenWidths, screenKeys } from './lib/nodes.ts'
 import { CHECK, CROP_VIEWER, PAGE_SCRIPT, pageHead, railShell, reviewStrip } from './lib/page.ts'
 import type { SourceLine } from './lib/types.ts'
 
@@ -369,18 +370,18 @@ class Emitter {
   }
 
   /** Both arguments are escaped HTML. */
-  private shot(alt: string, path: string): string {
-    return `<img class="shot" loading="lazy" src="${this.imageSource(path)}" alt="${alt}">`
+  private shot(alt: string, src: string): string {
+    return `<img class="shot" loading="lazy" src="${src}" alt="${alt}">`
   }
 
   private image({ alt, path }: Image): string {
-    return this.shot(escapeHtml(alt), escapeHtml(path))
+    return this.shot(escapeHtml(alt), escapeHtml(this.imageSource(path)))
   }
 
   /** One line of markdown text → HTML: images, links, [n] references, {node} markers, {Status} tags, bold and code. */
   inline(text: string): string {
     let html = escapeHtml(text).replace(/\bGH\//g, `${this.options.githubBase}/`)
-    html = html.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt: string, path: string) => this.shot(alt, path))
+    html = html.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt: string, path: string) => this.shot(alt, this.imageSource(path)))
     html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label: string, href: string) => {
       if (!href.startsWith('#')) return `<a href="${href}">${label}</a>`
       const anchor = href.slice(1)
@@ -603,18 +604,6 @@ class Emitter {
     const html = `${stamp}${pageHead(title)}<div class="wrap">${shell}<main id="main">${content}</main></div>\n${CROP_VIEWER}${PAGE_SCRIPT}`
     return { html, warnings: [...this.warnings], files: Object.fromEntries(this.files) }
   }
-}
-
-/** A crop's file on disk, relative to the fact base unless absolute; undefined for a remote or inline image. */
-function cropFile(factBase: string, path: string): string | undefined {
-  if (/^(https?:|data:)/.test(path)) return undefined
-  return isAbsolute(path) ? path : join(factBase, path)
-}
-
-/** The node shots.ts recorded beside a crop; undefined for a remote image, or a crop saved before it did. */
-function cropNode(factBase: string, path: string): string | undefined {
-  const file = cropFile(factBase, path)
-  return file && existsSync(nodeFile(file)) ? readFileSync(nodeFile(file), 'utf8').trim() : undefined
 }
 
 export function render(markdown: string, options: RenderOptions): Rendered {

@@ -37,7 +37,7 @@ Nothing nests deeper: a part of a part is a bullet. A `####` is always a variant
   - The frame shows the password in clear text; keep it masked
 ```
 
-- The row's **Figma ↗** link is the node its crop was cut from: `shots.ts` records it beside the crop, so a heading or row with a crop needs no `{node}`. Crop the variant's own node, located in the screen the row describes, never the screen. A toast, modal, drawer or bulk bar drawn over the screen is its own node at the top of the screen; a table, card or panel is the container inside the content. Only a component drawn as a frame of its own, beside the screens, is cropped whole.
+- The row's **Figma ↗** link is the node its crop was cut from: `shots.ts` records it beside the crop, so a heading or row never takes a `{node}`. Crop the variant's own node, located in the screen the row describes, never the screen. A toast, modal, drawer or bulk bar drawn over the screen is its own node at the top of the screen; a table, card or panel is the container inside the content. Only a component drawn as a frame of its own, beside the screens, is cropped whole.
 - Every row Figma draws has a crop, even when only its text changes (toasts, error copy): the reviewer checks the copy against the picture. Only a `{Not drawn}` row has none.
 - Only three bullets sit at the top of a row: `Interaction`, `Copy`, `Notes`, each with its own child bullets. Leave out a block with nothing in it. `- Copy: "Saved"` is the one-line form.
 - **Interaction**: trigger → result, one bullet each. From prototype links and annotations only. Name an API route (`POST /statement-uploads`) only when the contract the run was given states it; never invent one. Write a route as `METHOD /path`: the renderer turns the method into a coloured badge.
@@ -52,7 +52,7 @@ Nothing nests deeper: a part of a part is a bullet. A `####` is always a variant
 
 ## Markers
 
-- `{<node id>}` → a **Figma ↗** link to that node, in a bullet or on a heading with no crop. A heading or row with a crop links the node the crop was cut from instead; render reads a heading's `{node}` only when its crop records none, as in maps cropped before `shots.ts` recorded nodes.
+- `{<node id>}` in a bullet → a **Figma ↗** link to that node. Headings and rows link through their crop instead.
 - `[n]` cites a Figma frame or annotation, numbered in order of first appearance. Every number has one line in the piece's closing `## Sources` block: `[n] https://www.figma.com/design/<key>/?node-id=<a>-<b> — frame "<name>"` or `— annotation "<verbatim text>"`.
 - `GH/<repo path>` in a link → the GitHub blob URL pinned to the run's SHA.
 - A list code in text (`D1`, `Q16`, `T2`) → a link to that row of the Decision or Question list. Every code a section cites must be a row: render warns on one with no row. A list the grooming notes keep under another letter goes in the Questions table with its own codes.

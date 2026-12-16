@@ -1,8 +1,5 @@
 import { expect, test } from 'bun:test'
-import { mkdtempSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { findShots, parsePairs, saveCrop } from './shots.ts'
+import { findShots, parsePairs } from './shots.ts'
 
 const call = (id: string, nodeId: string) =>
   JSON.stringify({
@@ -43,12 +40,4 @@ test('pairs are <node id>=<name>, with an optional .png', () => {
     ['I1:2;3:4', 'side'],
   ])
   expect(() => parsePairs(['8118:1'])).toThrow('is not <node id>=<name>')
-})
-
-test('a crop is saved with its node id beside it; a re-crop replaces both', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'figma-map-shots-'))
-  saveCrop(dir, 'edit-gate', '8118:1', new Uint8Array([1]))
-  saveCrop(dir, 'edit-gate', 'I1:2;3:4', new Uint8Array([2]))
-  expect([...readFileSync(join(dir, 'edit-gate.png'))]).toEqual([2])
-  expect(readFileSync(join(dir, 'edit-gate.node'), 'utf8').trim()).toBe('I1:2;3:4')
 })

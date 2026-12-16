@@ -8,7 +8,7 @@ const options: RenderOptions = { factBase: '/fb', fileKey: 'KEY', githubBase: 'h
 const html = (md: string, extra: Partial<RenderOptions> = {}) => render(md, { ...options, ...extra }).html
 const warnings = (md: string, extra: Partial<RenderOptions> = {}) => render(md, { ...options, ...extra }).warnings
 
-/** A crop that needs no file on disk, for tests about something else. */
+/** A crop that needs no file on disk, for tests about something else. It records no node, so its heading types {9:9}. */
 const CROP = '![c](https://cdn.example/c.png)'
 
 const ONE_PAGE = `# Page: Bank reconciliation
@@ -105,9 +105,10 @@ test('a list row without its D/Q code is a warning', () => {
 })
 
 test('the old States table and stray bullets under a variant are warnings', () => {
-  expect(warnings(`# Page: P\n## C\n${CROP}\n#### States\n${CROP}\n#### Empty\n${CROP}\n- "No rows"\n`)).toEqual([
+  expect(warnings(`# Page: P\n## C {9:9}\n${CROP}\n#### States\n${CROP}\n#### Empty {9:9}\n${CROP}\n- "No rows"\n`)).toEqual([
     '"#### States" is the old table shape; write one "#### <variant>" block per row',
     'variant "Empty": bullet ""No rows"" is not under Interaction, Copy or Notes',
+    'P1 "C" › "States" has no Figma link: its crop records no node; crop it again with shots.ts',
   ])
 })
 
@@ -117,7 +118,7 @@ test('copy placeholders in braces stay copy, not tags', () => {
 })
 
 test('[n] links to its Sources line; an [n] with no line is a warning', () => {
-  const md = `# Page: P\n## C\n${CROP}\n- Click → opens [2] [7]\n\n## Sources\n[2] https://figma.example/2 — annotation "Click -> Open Details"`
+  const md = `# Page: P\n## C {9:9}\n${CROP}\n- Click → opens [2] [7]\n\n## Sources\n[2] https://figma.example/2 — annotation "Click -> Open Details"`
   const result = render(md, options)
   expect(result.html).toContain('<a class="cite" href="https://figma.example/2">[2]</a>')
   expect(result.html.indexOf('<h2 class="h2">Sources</h2>')).toBeGreaterThan(result.html.indexOf('opens'))
@@ -125,7 +126,7 @@ test('[n] links to its Sources line; an [n] with no line is a warning', () => {
 })
 
 test('GH/ expands to the pinned blob base; a remote crop keeps its URL', () => {
-  const out = html('# Page: P\n## C 🟢 reuse [Button](GH/ui/button.tsx)\n#### A\n![row](https://cdn.example/row.png)')
+  const out = html('# Page: P\n## C 🟢 reuse [Button](GH/ui/button.tsx)\n#### A {9:9}\n![row](https://cdn.example/row.png)')
   expect(out).toContain('src="https://cdn.example/row.png"')
   expect(out).toContain('🟢 reuse <a href="https://github.com/o/r/blob/abc123/ui/button.tsx">Button</a>')
 })
@@ -136,7 +137,7 @@ const withCrop = () => {
   writeFileSync(join(factBase, 'img/crops/row.png'), 'png-bytes')
   return factBase
 }
-const CROPS = `# Page: P\n## C\n${CROP}\n#### A\n![row](img/crops/row.png)\n#### B\n![gone](img/crops/gone.png)`
+const CROPS = `# Page: P\n## C {9:9}\n${CROP}\n#### A {9:9}\n![row](img/crops/row.png)\n#### B {9:9}\n![gone](img/crops/gone.png)`
 
 test('a crop is referenced by its path beside the page and listed for the files map, never built in', () => {
   const factBase = withCrop()
@@ -159,7 +160,7 @@ test('two different crops that would publish under one path are a warning', () =
   const factBase = withCrop()
   const other = mkdtempSync(join(tmpdir(), 'figma-map-other-'))
   writeFileSync(join(other, 'row.png'), 'other-bytes')
-  const md = `# Page: P\n## C\n${CROP}\n#### A\n![a](${join(factBase, 'img/crops/row.png')})\n#### B\n![b](${join(other, 'row.png')})`
+  const md = `# Page: P\n## C {9:9}\n${CROP}\n#### A {9:9}\n![a](${join(factBase, 'img/crops/row.png')})\n#### B {9:9}\n![b](${join(other, 'row.png')})`
   expect(render(md, { ...options, factBase }).warnings).toEqual(['two crops publish as img/row.png'])
 })
 
@@ -177,7 +178,7 @@ test('nested bullets close back to the right depth', () => {
 })
 
 test('a link to no heading is a warning, and so are two headings with one anchor', () => {
-  expect(warnings(`# Page: P\n## C\n${CROP}\n- [shared](#side-panl)\n## C\n${CROP}\n`)).toEqual([
+  expect(warnings(`# Page: P\n## C {9:9}\n${CROP}\n- [shared](#side-panl)\n## C {9:9}\n${CROP}\n`)).toEqual([
     'two headings share the anchor #page-p--c',
     'a link points at #side-panl, which no heading has',
   ])
@@ -225,7 +226,7 @@ test('a REST method before a path becomes a badge, in prose and in code', () => 
 })
 
 test('a cited list code links to its row; a cited code with no row is a warning', () => {
-  const md = `# Page: P\n## C\n${CROP}\n- Both boxes needed (Q16), audit per T2\n# Questions\n| # | Question | Answer | Status |\n|---|---|---|---|\n| Q16 | When? | Reconciled only | Settled |\n`
+  const md = `# Page: P\n## C {9:9}\n${CROP}\n- Both boxes needed (Q16), audit per T2\n# Questions\n| # | Question | Answer | Status |\n|---|---|---|---|\n| Q16 | When? | Reconciled only | Settled |\n`
   const result = render(md, options)
   expect(result.html).toContain('Both boxes needed (<a class="xref" href="#q16">Q16</a>), audit per T2')
   expect(result.html).toContain('<div class="row" id="q16"><div class="n">Q16</div>')
@@ -264,7 +265,7 @@ const figma = (id: string) => `href="https://www.figma.com/design/KEY/?node-id=$
 test('a heading or row with no {node} links the node its crop was cut from', () => {
   const factBase = withNodes('1:20')
   const heading = render(`# Page: P\n## C\n${ROW}\n`, { ...options, factBase })
-  const row = render(`# Page: P\n## C\n${CROP}\n#### A\n${ROW}\n`, { ...options, factBase })
+  const row = render(`# Page: P\n## C {9:9}\n${CROP}\n#### A\n${ROW}\n`, { ...options, factBase })
   for (const { html: out, warnings: found } of [heading, row]) {
     expect(out).toContain(figma('1-20'))
     expect(found).toEqual([])
@@ -285,6 +286,22 @@ test('a crop with no recorded node keeps the typed {node}', () => {
   expect(result.warnings).toEqual([])
 })
 
+test('a drawn heading or row with a crop but no node to link is a warning', () => {
+  const md = `# Page: P\n## C\n${ROW}\n#### A\n${ROW}\n#### B {Not drawn}\n- Notes: no frame\n`
+  expect(warnings(md, { factBase: withCrop() })).toEqual([
+    'P1 "C" has no Figma link: its crop records no node; crop it again with shots.ts',
+    'P1 "C" › "A" has no Figma link: its crop records no node; crop it again with shots.ts',
+  ])
+})
+
+test('a crop path is looked up on disk as written, and escaped only in the page', () => {
+  const factBase = withCrop()
+  writeFileSync(join(factBase, 'img/crops/a&b.png'), 'png')
+  const result = render('# Page: P\n## C {9:9}\n![c](img/crops/a&b.png)\n', { ...options, factBase })
+  expect(result.html).toContain('src="img/crops/a&amp;b.png"')
+  expect(result.warnings).toEqual([])
+})
+
 test('a {node} that is a whole screen is a warning, except on a Not drawn row', () => {
   const factBase = withNodes()
   const md = `# Page: P\n## C {1:2}\n${ROW}\n#### A {1-2}\n${ROW}\n#### B {1:4} {Not drawn}\n- Notes: no frame\n`
@@ -296,7 +313,7 @@ test('a {node} that is a whole screen is a warning, except on a Not drawn row', 
 
 test("a crop cut from a whole screen warns too, when the row takes its crop's node", () => {
   const factBase = withNodes('1:2')
-  expect(warnings(`# Page: P\n## C\n${CROP}\n#### A\n${ROW}\n`, { factBase })).toEqual([
+  expect(warnings(`# Page: P\n## C {9:9}\n${CROP}\n#### A\n${ROW}\n`, { factBase })).toEqual([
     'P1 "C" › "A" links a whole screen (1:2); link the component inside it',
   ])
 })

@@ -3,9 +3,8 @@
 // each node id across recent transcripts and saves its image as <dir>/<name>.png, with the node id in <dir>/<name>.node.
 //   bun scripts/shots.ts --dir <dir> <node id>=<name> [<node id>=<name> …]
 // Run it outside the sandbox: inside it, Figma's CDN answers with an empty HTTP 202.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { nodeFile } from './lib/nodes.ts'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { saveCrop } from './lib/crops.ts'
 import { blocksOf, recentTranscripts, resultText, transcriptRoot } from './save-result.ts'
 
 export type Shot = { url: string; width: number; height: number; at: string }
@@ -47,13 +46,6 @@ export function parsePairs(args: string[]): Map<string, string> {
     pairs.set(arg.slice(0, at), arg.slice(at + 1).replace(/\.png$/, ''))
   }
   return pairs
-}
-
-/** Saves the image, and the node it was cut from beside it: render.ts links a row to the node its crop shows. */
-export function saveCrop(dir: string, name: string, nodeId: string, bytes: Uint8Array) {
-  const file = join(dir, `${name}.png`)
-  writeFileSync(file, bytes)
-  writeFileSync(nodeFile(file), `${nodeId}\n`)
 }
 
 async function main(argv: string[]) {
