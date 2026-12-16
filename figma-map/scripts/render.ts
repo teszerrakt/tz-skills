@@ -8,16 +8,17 @@
 // Each crop is referenced by its path relative to the page (img/crops/x.png), copied there when the page sits outside
 // the fact base, and listed in <out>.files.json: published path → file on disk, the Artifact tool's `files` map.
 // --local writes absolute file paths instead, for html_render, which inlines them itself.
-// A heading or variant row links its {node}, or its crop's node (img/crops/index.json) when it has none.
+// A heading or variant row links its {node}, or the node its crop was cut from when it has none.
 // Prints the bytes written and every warning; exits 1 when there is any warning.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { basename, dirname, isAbsolute, join, normalize, resolve } from 'node:path'
+import { BLOCK_LABELS, type BlockLabel, type Bullet, type Doc, type Item, type Kind, type Variant } from './lib/doc.ts'
 import { readJson } from './lib/json.ts'
 import { slugify } from './lib/names.ts'
-import { componentFrames, frameFile, nodeKey } from './lib/nodes.ts'
+import { nodeFile, nodeKey, resolveNodes, screenKeys } from './lib/nodes.ts'
 import { CHECK, CROP_VIEWER, PAGE_SCRIPT, pageHead, railShell, reviewStrip } from './lib/page.ts'
-import type { CropIndex, FlowInventory, SourceLine } from './lib/types.ts'
+import type { FlowInventory, SourceLine } from './lib/types.ts'
 
 export type RenderOptions = {
   factBase: string
@@ -52,9 +53,6 @@ export const STATUSES: Record<string, { cls: string; legend: string }> = {
   Open: { cls: 'tg-nd', legend: 'still unanswered' },
 }
 
-const BLOCK_LABELS = ['Interaction', 'Copy', 'Notes'] as const
-type BlockLabel = (typeof BLOCK_LABELS)[number]
-
 const NODE = /\{((?:I?\d+[:-]\d+)(?:;\d+[:-]\d+)*)\}/g
 /** Only the six names are tags; any other {word} is copy, such as a "{bank description}" placeholder. */
 const STATUS = /\{(New|Revised|Settled|Conflict|Not drawn|Open)\}/g
@@ -65,30 +63,6 @@ const METHOD = /(`[^`]*`)|\b(GET|POST|PUT|PATCH|DELETE)(?= [/…:])/g
 /** A one-letter list code (D1, Q16, T2) outside code spans and tags. */
 const LIST_CODE = /(`[^`]*`)|(<[^>]*>)|\b([A-Z]\d{1,3})\b/g
 const MAX_ID = 180
-
-type Bullet = { text: string; children: Bullet[] }
-type Block =
-  | { kind: 'p'; text: string }
-  | { kind: 'img'; text: string }
-  | { kind: 'list'; items: Bullet[] }
-  | { kind: 'rules'; items: Bullet[] }
-  | { kind: 'table'; rows: string[][] }
-type Variant = { name: string; node?: string; status?: string; images: string[]; blocks: Record<BlockLabel, Bullet[]> }
-type Kind = 'header' | 'page' | 'component' | 'part' | 'shared-root' | 'shared' | 'decisions' | 'questions' | 'changed'
-type Item = {
-  kind: Kind
-  name: string
-  node?: string
-  badge?: string
-  status?: string
-  refs: string[]
-  shared?: { anchor: string; variant?: string }
-  blocks: Block[]
-  variants: Variant[]
-  children: Item[]
-  id: string
-  code: string
-}
 
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
@@ -155,8 +129,6 @@ function bulletTree(lines: { depth: number; text: string }[]): Bullet[] {
   }
   return roots
 }
-
-type Doc = { header: Item; pages: Item[]; shared?: Item; decisions?: Item; questions?: Item; changed?: Item }
 
 class Parser {
   readonly doc: Doc = { header: newItem('header'), pages: [] }
@@ -335,18 +307,12 @@ class Emitter {
   private readonly reviewIds: string[] = []
   /** Every list row's code: a cited code links to its row, and a code with no row is a warning. */
   private readonly listCodes = new Set<string>()
-  private readonly cropDir: string
-  private readonly cropNodes: CropIndex
-  private readonly componentFrames: Set<string>
 
   constructor(
     private readonly options: RenderOptions,
     private readonly sources: Map<string, SourceLine>,
     private readonly doc: Doc,
   ) {
-    this.cropDir = resolve(options.factBase, 'img/crops')
-    this.cropNodes = readJson<CropIndex>(join(this.cropDir, 'index.json'), {})
-    this.componentFrames = componentFrames(readJson<FlowInventory | null>(join(options.factBase, 'flows.json'), null))
     for (const shared of doc.shared?.children ?? []) this.sharedCodes.set(shared.id, shared.code)
     for (const list of [doc.decisions, doc.questions])
       for (const block of list?.blocks ?? []) if (block.kind === 'table') for (const row of block.rows.slice(1)) this.listCodes.add(row[0] ?? '')
@@ -364,28 +330,7 @@ class Emitter {
   }
 
   private figmaUrl(nodeId: string) {
-    return `https://www.figma.com/design/${this.options.fileKey}/?node-id=${nodeId.replace(/:/g, '-')}`
-  }
-
-  /** The node a crop was cut from; undefined for an image shots.ts did not save. */
-  private cropNode(image: string): string | undefined {
-    const file = resolve(this.options.factBase, image.match(/\(([^)]+)\)$/)?.[1] ?? '')
-    return dirname(file) === this.cropDir ? this.cropNodes[basename(file)] : undefined
-  }
-
-  private isScreen(nodeId: string): boolean {
-    return existsSync(join(this.options.factBase, 'frames', frameFile(nodeId))) && !this.componentFrames.has(nodeKey(nodeId))
-  }
-
-  /** The node a heading or variant row links: its own {node}, else its crop's. `label` names it in a warning. */
-  private linkedNode(label: string, node: string | undefined, images: string[], status?: string): string | undefined {
-    const cut = images.flatMap((i) => this.cropNode(i) ?? [])
-    if (node && cut.length && !cut.some((id) => nodeKey(id) === nodeKey(node)))
-      this.warnings.add(`${label}: {node} ${node} is not its crop's node ${cut[0]}`)
-    const linked = node ?? cut[0]
-    if (linked && status !== 'Not drawn' && this.isScreen(linked))
-      this.warnings.add(`${label} links a whole screen (${linked}); link the component inside it`)
-    return linked
+    return `https://www.figma.com/design/${this.options.fileKey}/?node-id=${nodeKey(nodeId)}`
   }
 
   /** A local crop → its published path: the markdown's own when it stays inside the fact base, else img/<name>. */
@@ -507,9 +452,7 @@ class Emitter {
       parts.push(`Shared component${variant ? `, variant “${escapeHtml(variant)}”` : ''} · <a href="#${anchor}">variants in ${code} →</a>`)
     }
     if (item.refs.length) parts.push(`Sources ${item.refs.map((n) => this.reference(n)).join(' ')}`)
-    const crops = item.blocks.flatMap((b) => (b.kind === 'img' ? [b.text] : []))
-    const node = item.kind === 'page' ? item.node : this.linkedNode(`"${item.name}"`, item.node, crops, item.status)
-    if (node) parts.push(`<a href="${this.figmaUrl(node)}">Figma ↗</a>`)
+    if (item.node) parts.push(`<a href="${this.figmaUrl(item.node)}">Figma ↗</a>`)
     return parts.length ? `<p class="shared-link">${parts.join(' · ')}</p>` : ''
   }
 
@@ -517,10 +460,7 @@ class Emitter {
   private variants(variants: Variant[]): string {
     if (!variants.length) return ''
     const cards = variants.map((v) => {
-      if (v.node && !v.images.length && v.status !== 'Not drawn')
-        this.warnings.add(`variant "${v.name}" is drawn at ${v.node} but has no crop; only a {Not drawn} row goes without one`)
-      const node = this.linkedNode(`variant "${v.name}"`, v.node, v.images, v.status)
-      const link = node ? `<a class="fig" href="${this.figmaUrl(node)}">Figma ↗</a>` : ''
+      const link = v.node ? `<a class="fig" href="${this.figmaUrl(v.node)}">Figma ↗</a>` : ''
       const crops = v.images.map((i) => this.inline(i)).join('')
       const details = BLOCK_LABELS.map((label) =>
         v.blocks[label].length
@@ -549,8 +489,6 @@ class Emitter {
 
   /** depth 0: a section with a kicker and h2; 1: a part with an h3; 2: a sub-part with an h4. */
   private item(item: Item, depth: number): string {
-    if (item.node && item.status !== 'Not drawn' && !item.blocks.some((b) => b.kind === 'img'))
-      this.warnings.add(`"${item.name}" is drawn at ${item.node} but has no crop under its heading`)
     const strip = this.reviewable(item.id, item.code)
     const name = this.inline(item.name)
     const body = `${this.blocks(item, depth === 0 ? 'p' : 'pp')}${this.metaLine(item)}${this.variants(item.variants)}`
@@ -659,6 +597,12 @@ class Emitter {
   }
 }
 
+/** The node shots.ts recorded beside a crop; undefined for a remote image, or a crop saved before it did. */
+function cropNode(factBase: string, crop: string): string | undefined {
+  const file = nodeFile(resolve(factBase, crop))
+  return existsSync(file) ? readFileSync(file, 'utf8').trim() : undefined
+}
+
 export function render(markdown: string, options: RenderOptions): Rendered {
   const [body, sourcesBlock = ''] = markdown.split(/^## Sources\s*$/m)
   const parseWarnings: string[] = []
@@ -666,6 +610,8 @@ export function render(markdown: string, options: RenderOptions): Rendered {
   for (const line of body.split(/\r?\n/)) parser.addLine(line)
   const doc = parser.finish()
   number(doc)
+  const screens = screenKeys(readJson<FlowInventory | null>(join(options.factBase, 'flows.json'), null))
+  const nodeWarnings = resolveNodes(doc, screens, (crop) => cropNode(options.factBase, crop))
   const emitter = new Emitter(options, parseSources(sourcesBlock), doc)
   const { html, warnings, files } = emitter.finish()
   for (const [target, source] of emitter.copies) {
@@ -673,7 +619,7 @@ export function render(markdown: string, options: RenderOptions): Rendered {
     mkdirSync(dirname(target), { recursive: true })
     copyFileSync(source, target)
   }
-  return { html, warnings: [...new Set([...parseWarnings, ...warnings])], files }
+  return { html, warnings: [...new Set([...parseWarnings, ...nodeWarnings, ...warnings])], files }
 }
 
 function flag(argv: string[], name: string): string | undefined {

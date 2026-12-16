@@ -243,12 +243,10 @@ test('the page carries a generator stamp naming the host and the fact base by re
   expect(html('# Page: P\n## C\n')).toStartWith('<title>')
 })
 
-/** A fact base where row.png was cut from 1:20, inside screen 1:2; 1:3 is a modal drawn as a frame of its own. */
-const withNodes = () => {
+/** A fact base with screens 1:2 and 1:4, and a modal 1:3 drawn as a frame of its own; row.png was cut from `cropNode`. */
+const withNodes = (cropNode?: string) => {
   const factBase = withCrop()
-  writeFileSync(join(factBase, 'img/crops/index.json'), JSON.stringify({ 'row.png': '1:20' }))
-  mkdirSync(join(factBase, 'frames'))
-  for (const id of ['1-2', '1-3', '1-4']) writeFileSync(join(factBase, 'frames', `${id}.json`), '{}')
+  if (cropNode) writeFileSync(join(factBase, 'img/crops/row.node'), `${cropNode}\n`)
   const screens = [
     { id: '1:2', w: 1366 },
     { id: '1:4', w: 1366 },
@@ -261,7 +259,7 @@ const ROW = '![row](img/crops/row.png)'
 const figma = (id: string) => `href="https://www.figma.com/design/KEY/?node-id=${id}">Figma ↗</a>`
 
 test('a heading or row with no {node} links the node its crop was cut from', () => {
-  const factBase = withNodes()
+  const factBase = withNodes('1:20')
   const heading = render(`# Page: P\n## C\n${ROW}\n`, { ...options, factBase })
   const row = render(`# Page: P\n## C\n#### A\n${ROW}\n`, { ...options, factBase })
   for (const { html: out, warnings: found } of [heading, row]) {
@@ -271,7 +269,7 @@ test('a heading or row with no {node} links the node its crop was cut from', () 
 })
 
 test("a {node} that is not its crop's node is a warning; the same id in URL form is not", () => {
-  const factBase = withNodes()
+  const factBase = withNodes('1:20')
   const md = `# Page: P\n## C {1:21}\n${ROW}\n#### A {1:22}\n${ROW}\n#### B {1-20}\n${ROW}\n`
   expect(warnings(md, { factBase })).toEqual([
     `"C": {node} 1:21 is not its crop's node 1:20`,
@@ -279,13 +277,12 @@ test("a {node} that is not its crop's node is a warning; the same id in URL form
   ])
 })
 
-test('a crop the index does not hold is never compared', () => {
+test('a crop with no recorded node is never compared', () => {
   expect(warnings(`# Page: P\n## C {1:21}\n${ROW}\n`, { factBase: withCrop() })).toEqual([])
 })
 
 test('a {node} that is a whole screen is a warning, except on a Not drawn row', () => {
   const factBase = withNodes()
-  writeFileSync(join(factBase, 'img/crops/index.json'), '{}')
   const md = `# Page: P\n## C {1:2}\n${ROW}\n#### A {1-2}\n${ROW}\n#### B {1:4} {Not drawn}\n- Notes: no frame\n`
   expect(warnings(md, { factBase })).toEqual([
     '"C" links a whole screen (1:2); link the component inside it',
@@ -294,8 +291,7 @@ test('a {node} that is a whole screen is a warning, except on a Not drawn row', 
 })
 
 test("a crop cut from a whole screen warns too, when the row takes its crop's node", () => {
-  const factBase = withNodes()
-  writeFileSync(join(factBase, 'img/crops/index.json'), JSON.stringify({ 'row.png': '1:2' }))
+  const factBase = withNodes('1:2')
   expect(warnings(`# Page: P\n## C\n#### A\n${ROW}\n`, { factBase })).toEqual([
     'variant "A" links a whole screen (1:2); link the component inside it',
   ])
@@ -303,6 +299,5 @@ test("a crop cut from a whole screen warns too, when the row takes its crop's no
 
 test('a component drawn as its own frame may be linked, and so may a page', () => {
   const factBase = withNodes()
-  writeFileSync(join(factBase, 'img/crops/index.json'), '{}')
   expect(warnings(`# Page: P {1:2}\n## Modal {1:3}\n${ROW}\n`, { factBase })).toEqual([])
 })

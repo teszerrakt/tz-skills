@@ -10,7 +10,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { readJson } from './lib/json.ts'
 import { clickKey, countedKey } from './lib/keys.ts'
-import { frameFile } from './lib/nodes.ts'
 import { bareOutline } from './lib/outline.ts'
 import { applyTextDelta } from './lib/text-diff.ts'
 import type {
@@ -260,6 +259,8 @@ export function digest(
 function writeJson(path: string, value: unknown) {
   writeFileSync(path, JSON.stringify(value, null, 1))
 }
+
+const frameFile = (id: string) => `${id.replace(':', '-')}.json`
 
 /** Writes the flow's records, groups, digest and signatures, and returns the digest. */
 export function mergeFlow(factBase: string, slug: string): string {

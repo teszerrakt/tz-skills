@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { findShots, indexCrop, parsePairs } from './shots.ts'
+import { findShots, parsePairs, saveCrop } from './shots.ts'
 
 const call = (id: string, nodeId: string) =>
   JSON.stringify({
@@ -45,19 +45,10 @@ test('pairs are <node id>=<name>, with an optional .png', () => {
   expect(() => parsePairs(['8118:1'])).toThrow('is not <node id>=<name>')
 })
 
-test('index.json maps each crop to its node: a later run adds to it, a re-crop replaces its entry', () => {
+test('a crop is saved with its node id beside it; a re-crop replaces both', () => {
   const dir = mkdtempSync(join(tmpdir(), 'figma-map-shots-'))
-  indexCrop(dir, 'edit-gate', '8118:1')
-  indexCrop(dir, 'edit-side', 'I1:2;3:4')
-  indexCrop(dir, 'edit-gate', '8118:9')
-  expect(JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8'))).toEqual({ 'edit-gate.png': '8118:9', 'edit-side.png': 'I1:2;3:4' })
-  expect(readdirSync(dir)).toEqual(['index.json'])
-})
-
-test('harvesters saving crops at the same time lose no entry', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'figma-map-shots-'))
-  const script = (n: number) =>
-    `import { indexCrop } from ${JSON.stringify(join(import.meta.dir, 'shots.ts'))}; for (let i = 0; i < 25; i++) indexCrop(${JSON.stringify(dir)}, '${n}-' + i, '${n}:' + i)`
-  await Promise.all([1, 2, 3, 4].map((n) => Bun.spawn(['bun', '-e', script(n)]).exited))
-  expect(Object.keys(JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8')))).toHaveLength(100)
+  saveCrop(dir, 'edit-gate', '8118:1', new Uint8Array([1]))
+  saveCrop(dir, 'edit-gate', 'I1:2;3:4', new Uint8Array([2]))
+  expect([...readFileSync(join(dir, 'edit-gate.png'))]).toEqual([2])
+  expect(readFileSync(join(dir, 'edit-gate.node'), 'utf8').trim()).toBe('I1:2;3:4')
 })

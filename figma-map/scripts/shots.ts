@@ -1,13 +1,11 @@
 #!/usr/bin/env bun
 // Downloads get_screenshot images without the agent retyping their URLs: finds the newest get_screenshot result for
-// each node id across recent transcripts and saves its image as <dir>/<name>.png. <dir>/index.json records the node each
-// image was cut from, so render.ts can link a row to the node its crop shows.
+// each node id across recent transcripts and saves its image as <dir>/<name>.png, with the node id in <dir>/<name>.node.
 //   bun scripts/shots.ts --dir <dir> <node id>=<name> [<node id>=<name> …]
 // Run it outside the sandbox: inside it, Figma's CDN answers with an empty HTTP 202.
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { readJson } from './lib/json.ts'
-import type { CropIndex } from './lib/types.ts'
+import { nodeFile } from './lib/nodes.ts'
 import { blocksOf, recentTranscripts, resultText, transcriptRoot } from './save-result.ts'
 
 export type Shot = { url: string; width: number; height: number; at: string }
@@ -51,28 +49,11 @@ export function parsePairs(args: string[]): Map<string, string> {
   return pairs
 }
 
-const LOCK_WAIT_MS = 10
-/** A lock held this many waits (3s) was left by a killed run: one merge takes a millisecond. */
-const LOCK_TRIES = 300
-
-/** Merges one image into <dir>/index.json, under a lock: parallel harvesters share the file and would drop entries. */
-export function indexCrop(dir: string, name: string, nodeId: string) {
-  const path = join(dir, 'index.json')
-  const lock = `${path}.lock`
-  for (let tries = 0; tries < LOCK_TRIES; tries++) {
-    try {
-      mkdirSync(lock)
-      break
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-      Bun.sleepSync(LOCK_WAIT_MS)
-    }
-  }
-  try {
-    writeFileSync(path, `${JSON.stringify({ ...readJson<CropIndex>(path, {}), [`${name}.png`]: nodeId }, null, 1)}\n`)
-  } finally {
-    rmSync(lock, { recursive: true, force: true })
-  }
+/** Saves the image, and the node it was cut from beside it: render.ts links a row to the node its crop shows. */
+export function saveCrop(dir: string, name: string, nodeId: string, bytes: Uint8Array) {
+  const file = join(dir, `${name}.png`)
+  writeFileSync(file, bytes)
+  writeFileSync(nodeFile(file), `${nodeId}\n`)
 }
 
 async function main(argv: string[]) {
@@ -96,7 +77,6 @@ async function main(argv: string[]) {
   let failed = false
   for (const [id, name] of pairs) {
     const shot = shots.get(id)
-    const file = join(dir, `${name}.png`)
     if (!shot) {
       console.log(`${name}.png: no get_screenshot result for ${id} in this session`)
       failed = true
@@ -108,8 +88,7 @@ async function main(argv: string[]) {
       failed = true
       continue
     }
-    writeFileSync(file, bytes)
-    indexCrop(dir, name, id)
+    saveCrop(dir, name, id, bytes)
     console.log(`${name}.png ${shot.width}×${shot.height} ${Math.round(bytes.length / 1024)} KB`)
   }
   if (failed) process.exit(1)

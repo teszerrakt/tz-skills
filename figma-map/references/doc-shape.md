@@ -52,7 +52,7 @@ Nothing nests deeper: a part of a part is a bullet. A `####` is always a variant
 
 ## Markers
 
-- `{<node id>}` → a **Figma ↗** link to that node. On a component or part heading it links the component's own node, under the same rule as a variant row: never a screen id.
+- `{<node id>}` → a **Figma ↗** link to that node. On a component or part heading it links the component's own node.
 - `[n]` cites a Figma frame or annotation, numbered in order of first appearance. Every number has one line in the piece's closing `## Sources` block: `[n] https://www.figma.com/design/<key>/?node-id=<a>-<b> — frame "<name>"` or `— annotation "<verbatim text>"`.
 - `GH/<repo path>` in a link → the GitHub blob URL pinned to the run's SHA.
 - A list code in text (`D1`, `Q16`, `T2`) → a link to that row of the Decision or Question list. Every code a section cites must be a row: render warns on one with no row. A list the grooming notes keep under another letter goes in the Questions table with its own codes.
