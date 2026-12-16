@@ -8,7 +8,7 @@
 // Each crop is referenced by its path relative to the page (img/crops/x.png), copied there when the page sits outside
 // the fact base, and listed in <out>.files.json: published path → file on disk, the Artifact tool's `files` map.
 // --local writes absolute file paths instead, for html_render, which inlines them itself.
-// A heading or variant row links its {node}, or the node its crop was cut from when it has none.
+// A heading or variant row links the node its crop was cut from, or its typed {node} when the crop records none.
 // Prints the bytes written and every warning; exits 1 when there is any warning.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
@@ -16,9 +16,9 @@ import { basename, dirname, isAbsolute, join, normalize, resolve } from 'node:pa
 import { BLOCK_LABELS, type BlockLabel, type Bullet, type Doc, type Image, type Item, type Kind, type Variant } from './lib/doc.ts'
 import { readJson } from './lib/json.ts'
 import { slugify } from './lib/names.ts'
-import { nodeFile, nodeKey, resolveNodes, screenKeys } from './lib/nodes.ts'
+import { nodeFile, nodeKey, resolveNodes, type ScreenWidths, screenKeys } from './lib/nodes.ts'
 import { CHECK, CROP_VIEWER, PAGE_SCRIPT, pageHead, railShell, reviewStrip } from './lib/page.ts'
-import type { FlowInventory, SourceLine } from './lib/types.ts'
+import type { SourceLine } from './lib/types.ts'
 
 export type RenderOptions = {
   factBase: string
@@ -337,8 +337,8 @@ class Emitter {
 
   /** A local crop → its published path: the markdown's own when it stays inside the fact base, else img/<name>. */
   private imageSource(path: string): string {
-    if (/^(https?:|data:)/.test(path)) return path
-    const file = isAbsolute(path) ? path : join(this.options.factBase, path)
+    const file = cropFile(this.options.factBase, path)
+    if (!file) return path
     if (!existsSync(file)) {
       this.warnings.add(`image ${path} is not on disk`)
       return file
@@ -605,10 +605,16 @@ class Emitter {
   }
 }
 
+/** A crop's file on disk, relative to the fact base unless absolute; undefined for a remote or inline image. */
+function cropFile(factBase: string, path: string): string | undefined {
+  if (/^(https?:|data:)/.test(path)) return undefined
+  return isAbsolute(path) ? path : join(factBase, path)
+}
+
 /** The node shots.ts recorded beside a crop; undefined for a remote image, or a crop saved before it did. */
-function cropNode(factBase: string, crop: string): string | undefined {
-  const file = nodeFile(resolve(factBase, crop))
-  return existsSync(file) ? readFileSync(file, 'utf8').trim() : undefined
+function cropNode(factBase: string, path: string): string | undefined {
+  const file = cropFile(factBase, path)
+  return file && existsSync(nodeFile(file)) ? readFileSync(nodeFile(file), 'utf8').trim() : undefined
 }
 
 export function render(markdown: string, options: RenderOptions): Rendered {
@@ -618,7 +624,7 @@ export function render(markdown: string, options: RenderOptions): Rendered {
   for (const line of body.split(/\r?\n/)) parser.addLine(line)
   const doc = parser.finish()
   number(doc)
-  const screens = screenKeys(readJson<FlowInventory | null>(join(options.factBase, 'flows.json'), null))
+  const screens = screenKeys(readJson<ScreenWidths | null>(join(options.factBase, 'flows.json'), null))
   const nodeWarnings = resolveNodes(doc, screens, (crop) => cropNode(options.factBase, crop))
   const emitter = new Emitter(options, parseSources(sourcesBlock), doc)
   const { html, warnings, files } = emitter.finish()

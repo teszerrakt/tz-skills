@@ -61,7 +61,7 @@ merge/<flow>.json     layout groups, their states, and same-content pairs
 merge/<flow>.md       the digest the harvester writes the section from
 locate/<flow>.json    node ids located in screens that share another screen's layout
 img/crops/*.png       crops, prefixed with the flow's slug
-img/crops/*.node      the node each crop was cut from, written by shots.ts
+img/crops/*.node      the node each crop was cut from, written by shots.ts; render links it
 sections/<flow>.md    one flow's pages, in the doc shape
 banner.md             the page header; changed.md on a refresh
 shared.md             the Shared components section
@@ -145,13 +145,13 @@ bun <base>/scripts/render.ts <fb> <fb>/design-map.md <scratch>/map/design-map.ht
 
 Append the run to `runs.json`, with each harvest subagent's `subagent_tokens` from the `<usage>` block of its Agent result, per subagent and in total, and the tokens per screen. Never use a subagent's own estimate: it runs about 40% low.
 
-Done when both print no problem or warning. Render warns on an `[n]` with no Sources line, a crop missing from disk, a component, part or variant row with no crop unless it is `{Not drawn}`, a `{node}` that is a whole screen or is not its crop's node, a cited list code with no row, a link to an anchor no heading has, two headings with one anchor, a bullet under a variant outside Interaction, Copy or Notes, an old `#### States` table, and a list row without its code. Its page holds at phone width by construction: the rail stacks above the content and tables scroll in their own box. Each item's heading and Reviewed / Comment buttons ride in a sticky bar until the item ends, and a `METHOD /path` route gets a coloured method badge.
+Done when both print no problem or warning. Render warns on an `[n]` with no Sources line, a crop missing from disk, a component, part or variant row with no crop unless it is `{Not drawn}`, a heading or row that links a whole screen, a cited list code with no row, a link to an anchor no heading has, two headings with one anchor, a bullet under a variant outside Interaction, Copy or Notes, an old `#### States` table, and a list row without its code. Its page holds at phone width by construction: the rail stacks above the content and tables scroll in their own box. Each item's heading and Reviewed / Comment buttons ride in a sticky bar until the item ends, and a `METHOD /path` route gets a coloured method badge.
 
 ### 8. Check
 
 - Every GitHub link resolves: `git cat-file -e <SHA>:<path>` for each linked path.
 - Every crop is a non-empty PNG (`file img/crops/*.png`).
-- Every `{node}` heading marker points at a component, not a screen (render warns otherwise): a node id in a frame record, `candidates.json`, or a `locate` result the subagent reported.
+- Every heading and row links a component, not a screen (render warns otherwise): each crop was cut from a node id in a frame record, `candidates.json`, or a `locate` result the subagent reported.
 - Open `design-map.html` in a browser at 1440px and 390px wide: every heading shows its crop, and a part's bar stays pinned while you scroll through it.
 
 Done when all four pass, or the reply names the one that could not run and why.

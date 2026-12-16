@@ -271,17 +271,18 @@ test('a heading or row with no {node} links the node its crop was cut from', () 
   }
 })
 
-test("a {node} that is not its crop's node is a warning; the same id in URL form is not", () => {
-  const factBase = withNodes('1:20')
-  const md = `# Page: P\n## C {1:21}\n${ROW}\n#### A {1:22}\n${ROW}\n#### B {1-20}\n${ROW}\n`
-  expect(warnings(md, { factBase })).toEqual([
-    `P1 "C": {node} 1:21 is not its crop's node 1:20`,
-    `P1 "C" › "A": {node} 1:22 is not its crop's node 1:20`,
-  ])
+test("a crop's node wins over a typed {node}", () => {
+  const result = render(`# Page: P\n## C {1:21}\n${ROW}\n#### A {1:22}\n${ROW}\n`, { ...options, factBase: withNodes('1:20') })
+  expect(result.html).toContain(figma('1-20'))
+  expect(result.html).not.toContain('node-id=1-21')
+  expect(result.html).not.toContain('node-id=1-22')
+  expect(result.warnings).toEqual([])
 })
 
-test('a crop with no recorded node is never compared', () => {
-  expect(warnings(`# Page: P\n## C {1:21}\n${ROW}\n`, { factBase: withCrop() })).toEqual([])
+test('a crop with no recorded node keeps the typed {node}', () => {
+  const result = render(`# Page: P\n## C {1:21}\n${ROW}\n`, { ...options, factBase: withCrop() })
+  expect(result.html).toContain(figma('1-21'))
+  expect(result.warnings).toEqual([])
 })
 
 test('a {node} that is a whole screen is a warning, except on a Not drawn row', () => {
