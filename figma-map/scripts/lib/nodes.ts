@@ -1,5 +1,5 @@
 // Which Figma node each heading and variant row links, and what is wrong with it. Pure functions only.
-import type { Doc, Item } from './doc.ts'
+import type { Doc, Image, Item } from './doc.ts'
 import type { FlowInventory } from './types.ts'
 
 /** Figma writes one id two ways: "8791:1567021" in the API, "8791-1567021" in a URL. This is the URL form. */
@@ -23,19 +23,17 @@ export function screenKeys(inventory: FlowInventory | null): Set<string> {
   return new Set(frames.filter((f) => !f.w || f.w >= usual * SCREEN_SHARE).map((f) => nodeKey(f.id)))
 }
 
-type Linked = { node?: string; status?: string }
-
 /**
- * Gives every component, part and variant row with no {node} its crop's node, and returns a warning for each one whose
- * link would mislead. A page is a screen, so its own {node} is left alone.
+ * Checks that everything drawn has a crop, and gives each component, part and variant row with no {node} its crop's.
+ * Returns a warning for each one whose link would mislead. A page is a screen, so its own {node} is left alone.
  */
 export function resolveNodes(doc: Doc, screens: Set<string>, cropNode: (path: string) => string | undefined): string[] {
   const warnings: string[] = []
 
-  const link = (row: Linked, label: string, images: string[], needsCrop: string) => {
+  const link = (row: { node?: string; status?: string }, label: string, images: Image[]) => {
     const drawn = row.status !== 'Not drawn'
-    if (row.node && drawn && !images.length) warnings.push(`${label} is drawn at ${row.node} but has no crop${needsCrop}`)
-    const cut = images.flatMap((image) => cropNode(image.match(/\(([^)]+)\)$/)?.[1] ?? '') ?? [])
+    if (drawn && !images.length) warnings.push(`${label} has no crop; only a {Not drawn} one goes without`)
+    const cut = images.flatMap((image) => cropNode(image.path) ?? [])
     const { node } = row
     if (node && cut.length && !cut.some((id) => nodeKey(id) === nodeKey(node)))
       warnings.push(`${label}: {node} ${node} is not its crop's node ${cut[0]}`)
@@ -45,9 +43,10 @@ export function resolveNodes(doc: Doc, screens: Set<string>, cropNode: (path: st
   }
 
   const visit = (item: Item) => {
-    const images = item.blocks.flatMap((b) => (b.kind === 'img' ? [b.text] : []))
-    if (item.kind !== 'page') link(item, `"${item.name}"`, images, ' under its heading')
-    for (const v of item.variants) link(v, `variant "${v.name}"`, v.images, '; only a {Not drawn} row goes without one')
+    const label = `${item.code} "${item.name}"`.trimStart()
+    const images = item.blocks.flatMap((b) => (b.kind === 'img' ? [b.image] : []))
+    if (item.kind !== 'page') link(item, label, images)
+    for (const v of item.variants) link(v, `${label} › "${v.name}"`, v.images)
     item.children.forEach(visit)
   }
   for (const item of [...doc.pages, ...(doc.shared?.children ?? [])]) visit(item)

@@ -18,10 +18,10 @@ Nothing nests deeper: a part of a part is a bullet. A `####` is always a variant
 
 ## Under a heading, in this order
 
-1. **Purpose**: one plain sentence saying what it is and where it sits.
-2. **Rules** (optional, components mostly): a `- Rules` bullet with one child bullet per rule. A rule may open with a status: `  - {Conflict} Counts don't change after Undo [4]`.
-3. **Bullets**: copy and behaviour that belong to the whole element, not to one variant.
-4. **A crop**: `![<alt>](img/crops/<flow>-<slug>.png)` on its own line, cut from the heading's `{node}`. Every component and part Figma draws gets one, so a reviewer sees what a heading covers before reading its variants. A part on a shared component shows the variant it uses, even though Shared holds the same picture.
+1. **A crop**: `![<alt>](img/crops/<flow>-<slug>.png)` on its own line, cut from the heading's `{node}`. Every component and part Figma draws gets one, so a reviewer sees what a heading covers before reading its variants. A part on a shared component shows the variant it uses, even though Shared holds the same picture.
+2. **Purpose**: one plain sentence saying what it is and where it sits.
+3. **Rules** (optional, components mostly): a `- Rules` bullet with one child bullet per rule. A rule may open with a status: `  - {Conflict} Counts don't change after Undo [4]`.
+4. **Bullets**: copy and behaviour that belong to the whole element, not to one variant.
 5. **Variant rows**: one `####` block each, in the order the user meets them.
 
 ## A variant row
@@ -120,7 +120,8 @@ A row of cards, one per registered bank.
 One per registered bank.
 - Footer "Period: 1-20 Sep 2026" · "26 lines (26 to be resolved)" [1]
 
-### All Bank Accounts drawer {New}
+### All Bank Accounts drawer {8791:1578525} {New}
+![Drawer](img/crops/<bank-recon-drawer>.png)
 Opens from "View all".
 
 #### Default {8791:1578525}

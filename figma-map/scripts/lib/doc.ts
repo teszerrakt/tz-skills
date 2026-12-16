@@ -4,13 +4,15 @@ export const BLOCK_LABELS = ['Interaction', 'Copy', 'Notes'] as const
 export type BlockLabel = (typeof BLOCK_LABELS)[number]
 
 export type Bullet = { text: string; children: Bullet[] }
+/** A crop: `path` as the markdown gives it, relative to the fact base. */
+export type Image = { alt: string; path: string }
 export type Block =
   | { kind: 'p'; text: string }
-  | { kind: 'img'; text: string }
+  | { kind: 'img'; image: Image }
   | { kind: 'list'; items: Bullet[] }
   | { kind: 'rules'; items: Bullet[] }
   | { kind: 'table'; rows: string[][] }
-export type Variant = { name: string; node?: string; status?: string; images: string[]; blocks: Record<BlockLabel, Bullet[]> }
+export type Variant = { name: string; node?: string; status?: string; images: Image[]; blocks: Record<BlockLabel, Bullet[]> }
 export type Kind = 'header' | 'page' | 'component' | 'part' | 'shared-root' | 'shared' | 'decisions' | 'questions' | 'changed'
 export type Item = {
   kind: Kind

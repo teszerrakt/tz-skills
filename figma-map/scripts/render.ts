@@ -13,7 +13,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { basename, dirname, isAbsolute, join, normalize, resolve } from 'node:path'
-import { BLOCK_LABELS, type BlockLabel, type Bullet, type Doc, type Item, type Kind, type Variant } from './lib/doc.ts'
+import { BLOCK_LABELS, type BlockLabel, type Bullet, type Doc, type Image, type Item, type Kind, type Variant } from './lib/doc.ts'
 import { readJson } from './lib/json.ts'
 import { slugify } from './lib/names.ts'
 import { nodeFile, nodeKey, resolveNodes, screenKeys } from './lib/nodes.ts'
@@ -251,9 +251,11 @@ class Parser {
     }
     this.flushBullets()
     const text = line.trim()
-    const kind = /^!\[[^\]]*\]\([^)]+\)$/.test(text) ? 'img' : 'p'
-    if (!this.variant) return void this.item.blocks.push({ kind, text: text.replace(/^>\s*/, '') })
-    if (kind === 'img') this.variant.images.push(text)
+    const [, alt, path] = text.match(/^!\[([^\]]*)\]\(([^)]+)\)$/) ?? []
+    if (path) {
+      if (this.variant) this.variant.images.push({ alt, path })
+      else this.item.blocks.push({ kind: 'img', image: { alt, path } })
+    } else if (!this.variant) this.item.blocks.push({ kind: 'p', text: text.replace(/^>\s*/, '') })
     else this.warn(`variant "${this.variant.name}": "${text}" is not under Interaction, Copy or Notes`)
   }
 
@@ -366,13 +368,19 @@ class Emitter {
     return `<span class="tg ${STATUSES[status].cls}">${escapeHtml(status)}</span>`
   }
 
+  /** Both arguments are escaped HTML. */
+  private shot(alt: string, path: string): string {
+    return `<img class="shot" loading="lazy" src="${this.imageSource(path)}" alt="${alt}">`
+  }
+
+  private image({ alt, path }: Image): string {
+    return this.shot(escapeHtml(alt), escapeHtml(path))
+  }
+
   /** One line of markdown text → HTML: images, links, [n] references, {node} markers, {Status} tags, bold and code. */
   inline(text: string): string {
     let html = escapeHtml(text).replace(/\bGH\//g, `${this.options.githubBase}/`)
-    html = html.replace(
-      /!\[([^\]]*)\]\(([^)]+)\)/g,
-      (_, alt, path) => `<img class="shot" loading="lazy" src="${this.imageSource(path)}" alt="${alt}">`,
-    )
+    html = html.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt: string, path: string) => this.shot(alt, path))
     html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label: string, href: string) => {
       if (!href.startsWith('#')) return `<a href="${href}">${label}</a>`
       const anchor = href.slice(1)
@@ -429,7 +437,7 @@ class Emitter {
     return item.blocks
       .map((b) => {
         if (b.kind === 'p') return `<p class="${pClass}">${this.inline(b.text)}</p>`
-        if (b.kind === 'img') return `<div class="crop">${this.inline(b.text)}</div>`
+        if (b.kind === 'img') return `<div class="crop">${this.image(b.image)}</div>`
         if (b.kind === 'rules') return this.rules(b.items)
         if (b.kind === 'list') return this.list(b.items, 'items')
         return this.table(b.rows)
@@ -461,7 +469,7 @@ class Emitter {
     if (!variants.length) return ''
     const cards = variants.map((v) => {
       const link = v.node ? `<a class="fig" href="${this.figmaUrl(v.node)}">Figma ↗</a>` : ''
-      const crops = v.images.map((i) => this.inline(i)).join('')
+      const crops = v.images.map((i) => this.image(i)).join('')
       const details = BLOCK_LABELS.map((label) =>
         v.blocks[label].length
           ? `<div class="blk ${label === 'Interaction' ? 'ix' : label.toLowerCase()}"><div class="lab">${label}</div>${this.list(v.blocks[label])}</div>`
@@ -507,10 +515,10 @@ class Emitter {
   }
 
   private header(): string {
-    const lede = this.doc.header.blocks.flatMap((b) => (b.kind === 'p' || b.kind === 'img' ? [b.text] : []))
+    const lede = this.doc.header.blocks.flatMap((b) => (b.kind === 'p' ? [this.inline(b.text)] : b.kind === 'img' ? [this.image(b.image)] : []))
     const meta = this.doc.header.blocks.flatMap((b) => (b.kind === 'list' ? b.items : []))
     const title = escapeHtml(this.options.title ?? 'Design map')
-    return `<header class="head"><div class="kick">Design map</div><h1 class="title">${title}</h1>${lede.map((t) => `<p class="lede">${this.inline(t)}</p>`).join('')}${
+    return `<header class="head"><div class="kick">Design map</div><h1 class="title">${title}</h1>${lede.map((t) => `<p class="lede">${t}</p>`).join('')}${
       meta.length ? `<div class="meta">${meta.map((m) => `<span>${this.inline(m.text)}</span>`).join('')}</div>` : ''
     }<p class="notice" id="notice" hidden></p></header>`
   }
