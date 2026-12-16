@@ -36,7 +36,7 @@ All run with Bun from this skill's base directory. Each file's header gives its 
 | `scripts/figma.ts` | Prints a Figma-side script (`inventory`, `dump`, `locate`, `candidates`, `outline`) ready to paste: arguments checked, compiled and minified. Paste its output verbatim as `use_figma`'s `code`. `--tag <tag>` marks the call for `save-result.ts`; `dump --fb <fb> --flows <slugs> --part <n>` plans whole flows into calls and tags them itself. |
 | `scripts/save-result.ts` | Copies the newest result tagged `<tag>` from the session transcript to a file. `--dump <fb>` splits a dump call into `raw/<flow>.json` per flow. |
 | `scripts/merge.ts` | Expands each flow's dump into per-screen records and layout groups, and prints the digest a section is written from. |
-| `scripts/shots.ts` | Downloads `get_screenshot` images from the session transcript by node id. Runs outside the sandbox. |
+| `scripts/shots.ts` | Downloads `get_screenshot` images from the session transcript by node id, and records each one's node in `index.json` beside them. Runs outside the sandbox. |
 | `scripts/components.ts` | Prints the component index reuse verdicts are searched in: each component file and what it exports. |
 | `scripts/assemble.ts` | Joins the banner, the sections, the Shared section and the lists into `design-map.md`, renumbering every `[n]`. |
 | `scripts/render.ts` | Renders `design-map.md` to the page the Artifact tool publishes, numbering every item. Exits 1 on any warning. |
@@ -61,6 +61,7 @@ merge/<flow>.json     layout groups, their states, and same-content pairs
 merge/<flow>.md       the digest the harvester writes the section from
 locate/<flow>.json    node ids located in screens that share another screen's layout
 img/crops/*.png       crops, prefixed with the flow's slug
+img/crops/index.json  each crop's file name → the node it was cut from, written by shots.ts
 sections/<flow>.md    one flow's pages, in the doc shape
 banner.md             the page header; changed.md on a refresh
 shared.md             the Shared components section
@@ -144,16 +145,17 @@ bun <base>/scripts/render.ts <fb> <fb>/design-map.md <scratch>/map/design-map.ht
 
 Append the run to `runs.json`, with each harvest subagent's `subagent_tokens` from the `<usage>` block of its Agent result, per subagent and in total, and the tokens per screen. Never use a subagent's own estimate: it runs about 40% low.
 
-Done when both print no problem or warning. Render warns on an `[n]` with no Sources line, a crop missing from disk, a drawn heading or variant row with no crop, a cited list code with no row, a link to an anchor no heading has, two headings with one anchor, a bullet under a variant outside Interaction, Copy or Notes, an old `#### States` table, and a list row without its code. Its page holds at phone width by construction: the rail stacks above the content and tables scroll in their own box. Each item's heading and Reviewed / Comment buttons ride in a sticky bar until the item ends, and a `METHOD /path` route gets a coloured method badge.
+Done when both print no problem or warning. Render warns on an `[n]` with no Sources line, a crop missing from disk, a drawn heading or variant row with no crop, a `{node}` that is a whole screen or is not its crop's node, a cited list code with no row, a link to an anchor no heading has, two headings with one anchor, a bullet under a variant outside Interaction, Copy or Notes, an old `#### States` table, and a list row without its code. Its page holds at phone width by construction: the rail stacks above the content and tables scroll in their own box. Each item's heading and Reviewed / Comment buttons ride in a sticky bar until the item ends, and a `METHOD /path` route gets a coloured method badge.
 
 ### 8. Check
 
 - Every GitHub link resolves: `git cat-file -e <SHA>:<path>` for each linked path.
 - Every crop is a non-empty PNG (`file img/crops/*.png`).
+- Every `{node}` resolves to a component, not a screen (render warns otherwise).
 - Every `{node}` heading marker points at a node id in a frame record, `candidates.json`, or a `locate` result the subagent reported.
 - Open `design-map.html` in a browser at 1440px and 390px wide: every heading shows its crop, and a part's bar stays pinned while you scroll through it.
 
-Done when all four pass, or the reply names the one that could not run and why.
+Done when all five pass, or the reply names the one that could not run and why.
 
 ### 9. Publish
 

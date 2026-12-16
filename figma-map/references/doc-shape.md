@@ -37,7 +37,7 @@ Nothing nests deeper: a part of a part is a bullet. A `####` is always a variant
   - The frame shows the password in clear text; keep it masked
 ```
 
-- The heading's `{node}` becomes the row's **Figma ↗** link: the variant's own node, located in the screen the row describes.
+- The heading's `{node}` becomes the row's **Figma ↗** link: the variant's own node, located in the screen the row describes. It is the node the row's crop was cut from. Never a screen id. A toast, modal, drawer or bulk bar drawn over the screen is its own node at the top of the screen; a table, card or panel is the container inside the content. Only a component drawn as a frame of its own, beside the screens, links that frame.
 - Every row Figma draws has a crop, even when only its text changes (toasts, error copy): the reviewer checks the copy against the picture. Only a `{Not drawn}` row has none.
 - Only three bullets sit at the top of a row: `Interaction`, `Copy`, `Notes`, each with its own child bullets. Leave out a block with nothing in it. `- Copy: "Saved"` is the one-line form.
 - **Interaction**: trigger → result, one bullet each. From prototype links and annotations only. Name an API route (`POST /statement-uploads`) only when the contract the run was given states it; never invent one. Write a route as `METHOD /path`: the renderer turns the method into a coloured badge.
@@ -52,7 +52,7 @@ Nothing nests deeper: a part of a part is a bullet. A `####` is always a variant
 
 ## Markers
 
-- `{<node id>}` → a **Figma ↗** link to that node. On a component or part heading it links the component's own node.
+- `{<node id>}` → a **Figma ↗** link to that node. On a component or part heading it links the component's own node, under the same rule as a variant row: never a screen id.
 - `[n]` cites a Figma frame or annotation, numbered in order of first appearance. Every number has one line in the piece's closing `## Sources` block: `[n] https://www.figma.com/design/<key>/?node-id=<a>-<b> — frame "<name>"` or `— annotation "<verbatim text>"`.
 - `GH/<repo path>` in a link → the GitHub blob URL pinned to the run's SHA.
 - A list code in text (`D1`, `Q16`, `T2`) → a link to that row of the Decision or Question list. Every code a section cites must be a row: render warns on one with no row. A list the grooming notes keep under another letter goes in the Questions table with its own codes.
@@ -108,20 +108,22 @@ Angle brackets mark what a real run fills in.
 # Page: Bank reconciliation [1]
 Matches the books against bank statements, one account at a time.
 
-## Bank account cards 🔴 new {8791:1577546}
+## Bank account cards 🔴 new {8791:1567039}
+![Cards row](img/crops/<bank-recon-cards>.png)
 A row of cards, one per registered bank.
 - Rules
   - {Settled} Active first, then In Progress, Not Started, Reconciled (Q2) [2]
   - Three cards show; the fourth slot reads "+2" "more accounts" "View all" [1]
 
-### Bank account card → [shared](#bank-account-card) — variant "In Progress" {8791:1567021}
+### Bank account card → [shared](#bank-account-card) — variant "In Progress" {8791:1567041}
+![Bank account card](img/crops/<bank-recon-card-in-progress>.png)
 One per registered bank.
 - Footer "Period: 1-20 Sep 2026" · "26 lines (26 to be resolved)" [1]
 
 ### All Bank Accounts drawer {New}
 Opens from "View all".
 
-#### Default {8791:1577546}
+#### Default {8791:1578525}
 ![Drawer](img/crops/<bank-recon-drawer>.png)
 - Interaction
   - Click a card → selects the account and closes the drawer [3]

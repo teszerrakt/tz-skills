@@ -186,5 +186,8 @@ export type SharedCandidate = {
  */
 export type SharedName = { name: string; signature: string; shape?: number }
 
+/** `img/crops/index.json`: each crop's file name → the node it was cut from. */
+export type CropIndex = Record<string, string>
+
 /** One line of a `## Sources` block. */
 export type SourceLine = { n: number; url: string; label: string }
