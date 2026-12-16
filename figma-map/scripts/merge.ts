@@ -8,6 +8,7 @@
 // Signatures are kept per flow so parallel harvesters never write the same file.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { readJson } from './lib/json.ts'
 import { clickKey, countedKey } from './lib/keys.ts'
 import { bareOutline } from './lib/outline.ts'
 import { applyTextDelta } from './lib/text-diff.ts'
@@ -253,10 +254,6 @@ export function digest(
     if (g.identicalPairs.length) out.push(`same content, compare their images: ${g.identicalPairs.map(([a, b]) => `${a}=${b}`).join(', ')}`)
   })
   return out.join('\n')
-}
-
-function readJson<T>(path: string, fallback: T): T {
-  return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as T) : fallback
 }
 
 function writeJson(path: string, value: unknown) {

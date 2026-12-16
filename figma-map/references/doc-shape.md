@@ -7,9 +7,9 @@ The page reads top to bottom: each page, one component at a time with the parts 
 | Markdown | Is | Code on the page |
 |---|---|---|
 | `# Page: <name> [n]` | a page | `P1`; dropped when the map has one page |
-| `## <name> <badge> {node}` | a component on that page | `P1.2`, or `P2` on a one-page map |
-| `### <name> <badge> {node}` | a part of that component | `P1.2.3`, or `P2.3` |
-| `#### <variant> {node} {Status}` | one variant card under the heading above | none |
+| `## <name> <badge>` | a component on that page | `P1.2`, or `P2` on a one-page map |
+| `### <name> <badge>` | a part of that component | `P1.2.3`, or `P2.3` |
+| `#### <variant> {Status}` | one variant card under the heading above | none |
 | `# Shared components`, then `##` and `###` | shared components and their parts | `S1`, `S1.2` |
 | `# Decisions`, `# Questions` | the two lists, each one table | `D1`, `Q1`, written in the table |
 | `# Changed since <date>` | a refresh's changes, in `changed.md` | none |
@@ -18,16 +18,16 @@ Nothing nests deeper: a part of a part is a bullet. A `####` is always a variant
 
 ## Under a heading, in this order
 
-1. **Purpose**: one plain sentence saying what it is and where it sits.
-2. **Rules** (optional, components mostly): a `- Rules` bullet with one child bullet per rule. A rule may open with a status: `  - {Conflict} Counts don't change after Undo [4]`.
-3. **Bullets**: copy and behaviour that belong to the whole element, not to one variant.
-4. **A crop**: `![<alt>](img/crops/<flow>-<slug>.png)` on its own line, cut from the heading's `{node}`. Every component and part Figma draws gets one, so a reviewer sees what a heading covers before reading its variants. A part on a shared component shows the variant it uses, even though Shared holds the same picture.
+1. **A crop**: `![<alt>](img/crops/<flow>-<slug>.png)` on its own line, cut from the component's own node. It also gives the heading its **Figma ↗** link. Every component and part Figma draws gets one, so a reviewer sees what a heading covers before reading its variants. A part on a shared component shows the variant it uses, even though Shared holds the same picture.
+2. **Purpose**: one plain sentence saying what it is and where it sits.
+3. **Rules** (optional, components mostly): a `- Rules` bullet with one child bullet per rule. A rule may open with a status: `  - {Conflict} Counts don't change after Undo [4]`.
+4. **Bullets**: copy and behaviour that belong to the whole element, not to one variant.
 5. **Variant rows**: one `####` block each, in the order the user meets them.
 
 ## A variant row
 
 ```markdown
-#### Wrong password {9089:488307} {Conflict}
+#### Wrong password {Conflict}
 ![Wrong password](img/crops/<upload-pw-wrong>.png)
 - Interaction
   - Unlock & Continue with a wrong password → error under the field; the modal stays open [3]
@@ -37,7 +37,7 @@ Nothing nests deeper: a part of a part is a bullet. A `####` is always a variant
   - The frame shows the password in clear text; keep it masked
 ```
 
-- The heading's `{node}` becomes the row's **Figma ↗** link: the variant's own node, located in the screen the row describes.
+- The row's **Figma ↗** link is the node its crop was cut from: `shots.ts` records it beside the crop, so a heading or row never takes a `{node}`. Crop the variant's own node, located in the screen the row describes, never the screen. A toast, modal, drawer or bulk bar drawn over the screen is its own node at the top of the screen; a table, card or panel is the container inside the content. Only a component drawn as a frame of its own, beside the screens, is cropped whole.
 - Every row Figma draws has a crop, even when only its text changes (toasts, error copy): the reviewer checks the copy against the picture. Only a `{Not drawn}` row has none.
 - Only three bullets sit at the top of a row: `Interaction`, `Copy`, `Notes`, each with its own child bullets. Leave out a block with nothing in it. `- Copy: "Saved"` is the one-line form.
 - **Interaction**: trigger → result, one bullet each. From prototype links and annotations only. Name an API route (`POST /statement-uploads`) only when the contract the run was given states it; never invent one. Write a route as `METHOD /path`: the renderer turns the method into a coloured badge.
@@ -52,12 +52,12 @@ Nothing nests deeper: a part of a part is a bullet. A `####` is always a variant
 
 ## Markers
 
-- `{<node id>}` → a **Figma ↗** link to that node. On a component or part heading it links the component's own node.
+- `{<node id>}` in a bullet → a **Figma ↗** link to that node. Headings and rows link through their crop instead.
 - `[n]` cites a Figma frame or annotation, numbered in order of first appearance. Every number has one line in the piece's closing `## Sources` block: `[n] https://www.figma.com/design/<key>/?node-id=<a>-<b> — frame "<name>"` or `— annotation "<verbatim text>"`.
 - `GH/<repo path>` in a link → the GitHub blob URL pinned to the run's SHA.
 - A list code in text (`D1`, `Q16`, `T2`) → a link to that row of the Decision or Question list. Every code a section cites must be a row: render warns on one with no row. A list the grooming notes keep under another letter goes in the Questions table with its own codes.
 - Badge after the name: `🟢 reuse [<Component>](GH/<path>)`, `🟡 extend …`, `🔴 new`. Shared components get theirs from the orchestrator.
-- **A part that uses a shared component**: `### Bank account card → [shared](#bank-account-card) — variant "In Progress" {<node>}`. It renders "Shared component, variant "In Progress" · variants in S1 →". Its variants live only in Shared. The anchor is the shared component's name in kebab case. In a bullet, `[shared](#bank-account-card)` renders as the code, `S1`.
+- **A part that uses a shared component**: `### Bank account card → [shared](#bank-account-card) — variant "In Progress"`. It renders "Shared component, variant "In Progress" · variants in S1 →". Its variants live only in Shared. The anchor is the shared component's name in kebab case. In a bullet, `[shared](#bank-account-card)` renders as the code, `S1`.
 
 ## Content rules
 
@@ -108,20 +108,23 @@ Angle brackets mark what a real run fills in.
 # Page: Bank reconciliation [1]
 Matches the books against bank statements, one account at a time.
 
-## Bank account cards 🔴 new {8791:1577546}
+## Bank account cards 🔴 new
+![Cards row](img/crops/<bank-recon-cards>.png)
 A row of cards, one per registered bank.
 - Rules
   - {Settled} Active first, then In Progress, Not Started, Reconciled (Q2) [2]
   - Three cards show; the fourth slot reads "+2" "more accounts" "View all" [1]
 
-### Bank account card → [shared](#bank-account-card) — variant "In Progress" {8791:1567021}
+### Bank account card → [shared](#bank-account-card) — variant "In Progress"
+![Bank account card](img/crops/<bank-recon-card-in-progress>.png)
 One per registered bank.
 - Footer "Period: 1-20 Sep 2026" · "26 lines (26 to be resolved)" [1]
 
 ### All Bank Accounts drawer {New}
+![Drawer](img/crops/<bank-recon-drawer>.png)
 Opens from "View all".
 
-#### Default {8791:1577546}
+#### Default
 ![Drawer](img/crops/<bank-recon-drawer>.png)
 - Interaction
   - Click a card → selects the account and closes the drawer [3]

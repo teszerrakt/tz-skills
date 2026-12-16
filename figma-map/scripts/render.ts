@@ -8,11 +8,16 @@
 // Each crop is referenced by its path relative to the page (img/crops/x.png), copied there when the page sits outside
 // the fact base, and listed in <out>.files.json: published path → file on disk, the Artifact tool's `files` map.
 // --local writes absolute file paths instead, for html_render, which inlines them itself.
+// A heading or variant row links the node its crop was cut from, or its typed {node} when the crop records none.
 // Prints the bytes written and every warning; exits 1 when there is any warning.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { basename, dirname, isAbsolute, join, normalize, resolve } from 'node:path'
+import { BLOCK_LABELS, type BlockLabel, type Bullet, type Doc, type Image, type Item, type Kind, type Variant } from './lib/doc.ts'
+import { cropFile, cropNode } from './lib/crops.ts'
+import { readJson } from './lib/json.ts'
 import { slugify } from './lib/names.ts'
+import { nodeKey, resolveNodes, type ScreenWidths, screenKeys } from './lib/nodes.ts'
 import { CHECK, CROP_VIEWER, PAGE_SCRIPT, pageHead, railShell, reviewStrip } from './lib/page.ts'
 import type { SourceLine } from './lib/types.ts'
 
@@ -49,9 +54,6 @@ export const STATUSES: Record<string, { cls: string; legend: string }> = {
   Open: { cls: 'tg-nd', legend: 'still unanswered' },
 }
 
-const BLOCK_LABELS = ['Interaction', 'Copy', 'Notes'] as const
-type BlockLabel = (typeof BLOCK_LABELS)[number]
-
 const NODE = /\{((?:I?\d+[:-]\d+)(?:;\d+[:-]\d+)*)\}/g
 /** Only the six names are tags; any other {word} is copy, such as a "{bank description}" placeholder. */
 const STATUS = /\{(New|Revised|Settled|Conflict|Not drawn|Open)\}/g
@@ -62,30 +64,6 @@ const METHOD = /(`[^`]*`)|\b(GET|POST|PUT|PATCH|DELETE)(?= [/…:])/g
 /** A one-letter list code (D1, Q16, T2) outside code spans and tags. */
 const LIST_CODE = /(`[^`]*`)|(<[^>]*>)|\b([A-Z]\d{1,3})\b/g
 const MAX_ID = 180
-
-type Bullet = { text: string; children: Bullet[] }
-type Block =
-  | { kind: 'p'; text: string }
-  | { kind: 'img'; text: string }
-  | { kind: 'list'; items: Bullet[] }
-  | { kind: 'rules'; items: Bullet[] }
-  | { kind: 'table'; rows: string[][] }
-type Variant = { name: string; node?: string; status?: string; images: string[]; blocks: Record<BlockLabel, Bullet[]> }
-type Kind = 'header' | 'page' | 'component' | 'part' | 'shared-root' | 'shared' | 'decisions' | 'questions' | 'changed'
-type Item = {
-  kind: Kind
-  name: string
-  node?: string
-  badge?: string
-  status?: string
-  refs: string[]
-  shared?: { anchor: string; variant?: string }
-  blocks: Block[]
-  variants: Variant[]
-  children: Item[]
-  id: string
-  code: string
-}
 
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
@@ -152,8 +130,6 @@ function bulletTree(lines: { depth: number; text: string }[]): Bullet[] {
   }
   return roots
 }
-
-type Doc = { header: Item; pages: Item[]; shared?: Item; decisions?: Item; questions?: Item; changed?: Item }
 
 class Parser {
   readonly doc: Doc = { header: newItem('header'), pages: [] }
@@ -276,9 +252,11 @@ class Parser {
     }
     this.flushBullets()
     const text = line.trim()
-    const kind = /^!\[[^\]]*\]\([^)]+\)$/.test(text) ? 'img' : 'p'
-    if (!this.variant) return void this.item.blocks.push({ kind, text: text.replace(/^>\s*/, '') })
-    if (kind === 'img') this.variant.images.push(text)
+    const [, alt, path] = text.match(/^!\[([^\]]*)\]\(([^)]+)\)$/) ?? []
+    if (path) {
+      if (this.variant) this.variant.images.push({ alt, path })
+      else this.item.blocks.push({ kind: 'img', image: { alt, path } })
+    } else if (!this.variant) this.item.blocks.push({ kind: 'p', text: text.replace(/^>\s*/, '') })
     else this.warn(`variant "${this.variant.name}": "${text}" is not under Interaction, Copy or Notes`)
   }
 
@@ -355,13 +333,13 @@ class Emitter {
   }
 
   private figmaUrl(nodeId: string) {
-    return `https://www.figma.com/design/${this.options.fileKey}/?node-id=${nodeId.replace(/:/g, '-')}`
+    return `https://www.figma.com/design/${this.options.fileKey}/?node-id=${nodeKey(nodeId)}`
   }
 
   /** A local crop → its published path: the markdown's own when it stays inside the fact base, else img/<name>. */
   private imageSource(path: string): string {
-    if (/^(https?:|data:)/.test(path)) return path
-    const file = isAbsolute(path) ? path : join(this.options.factBase, path)
+    const file = cropFile(this.options.factBase, path)
+    if (!file) return path
     if (!existsSync(file)) {
       this.warnings.add(`image ${path} is not on disk`)
       return file
@@ -391,13 +369,19 @@ class Emitter {
     return `<span class="tg ${STATUSES[status].cls}">${escapeHtml(status)}</span>`
   }
 
+  /** Both arguments are escaped HTML. */
+  private shot(alt: string, src: string): string {
+    return `<img class="shot" loading="lazy" src="${src}" alt="${alt}">`
+  }
+
+  private image({ alt, path }: Image): string {
+    return this.shot(escapeHtml(alt), escapeHtml(this.imageSource(path)))
+  }
+
   /** One line of markdown text → HTML: images, links, [n] references, {node} markers, {Status} tags, bold and code. */
   inline(text: string): string {
     let html = escapeHtml(text).replace(/\bGH\//g, `${this.options.githubBase}/`)
-    html = html.replace(
-      /!\[([^\]]*)\]\(([^)]+)\)/g,
-      (_, alt, path) => `<img class="shot" loading="lazy" src="${this.imageSource(path)}" alt="${alt}">`,
-    )
+    html = html.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt: string, path: string) => this.shot(alt, this.imageSource(path)))
     html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label: string, href: string) => {
       if (!href.startsWith('#')) return `<a href="${href}">${label}</a>`
       const anchor = href.slice(1)
@@ -454,7 +438,7 @@ class Emitter {
     return item.blocks
       .map((b) => {
         if (b.kind === 'p') return `<p class="${pClass}">${this.inline(b.text)}</p>`
-        if (b.kind === 'img') return `<div class="crop">${this.inline(b.text)}</div>`
+        if (b.kind === 'img') return `<div class="crop">${this.image(b.image)}</div>`
         if (b.kind === 'rules') return this.rules(b.items)
         if (b.kind === 'list') return this.list(b.items, 'items')
         return this.table(b.rows)
@@ -485,10 +469,8 @@ class Emitter {
   private variants(variants: Variant[]): string {
     if (!variants.length) return ''
     const cards = variants.map((v) => {
-      if (v.node && !v.images.length && v.status !== 'Not drawn')
-        this.warnings.add(`variant "${v.name}" is drawn at ${v.node} but has no crop; only a {Not drawn} row goes without one`)
       const link = v.node ? `<a class="fig" href="${this.figmaUrl(v.node)}">Figma ↗</a>` : ''
-      const crops = v.images.map((i) => this.inline(i)).join('')
+      const crops = v.images.map((i) => this.image(i)).join('')
       const details = BLOCK_LABELS.map((label) =>
         v.blocks[label].length
           ? `<div class="blk ${label === 'Interaction' ? 'ix' : label.toLowerCase()}"><div class="lab">${label}</div>${this.list(v.blocks[label])}</div>`
@@ -516,8 +498,6 @@ class Emitter {
 
   /** depth 0: a section with a kicker and h2; 1: a part with an h3; 2: a sub-part with an h4. */
   private item(item: Item, depth: number): string {
-    if (item.node && item.status !== 'Not drawn' && !item.blocks.some((b) => b.kind === 'img'))
-      this.warnings.add(`"${item.name}" is drawn at ${item.node} but has no crop under its heading`)
     const strip = this.reviewable(item.id, item.code)
     const name = this.inline(item.name)
     const body = `${this.blocks(item, depth === 0 ? 'p' : 'pp')}${this.metaLine(item)}${this.variants(item.variants)}`
@@ -536,10 +516,10 @@ class Emitter {
   }
 
   private header(): string {
-    const lede = this.doc.header.blocks.flatMap((b) => (b.kind === 'p' || b.kind === 'img' ? [b.text] : []))
+    const lede = this.doc.header.blocks.flatMap((b) => (b.kind === 'p' ? [this.inline(b.text)] : b.kind === 'img' ? [this.image(b.image)] : []))
     const meta = this.doc.header.blocks.flatMap((b) => (b.kind === 'list' ? b.items : []))
     const title = escapeHtml(this.options.title ?? 'Design map')
-    return `<header class="head"><div class="kick">Design map</div><h1 class="title">${title}</h1>${lede.map((t) => `<p class="lede">${this.inline(t)}</p>`).join('')}${
+    return `<header class="head"><div class="kick">Design map</div><h1 class="title">${title}</h1>${lede.map((t) => `<p class="lede">${t}</p>`).join('')}${
       meta.length ? `<div class="meta">${meta.map((m) => `<span>${this.inline(m.text)}</span>`).join('')}</div>` : ''
     }<p class="notice" id="notice" hidden></p></header>`
   }
@@ -633,6 +613,8 @@ export function render(markdown: string, options: RenderOptions): Rendered {
   for (const line of body.split(/\r?\n/)) parser.addLine(line)
   const doc = parser.finish()
   number(doc)
+  const screens = screenKeys(readJson<ScreenWidths | null>(join(options.factBase, 'flows.json'), null))
+  const nodeWarnings = resolveNodes(doc, screens, (crop) => cropNode(options.factBase, crop))
   const emitter = new Emitter(options, parseSources(sourcesBlock), doc)
   const { html, warnings, files } = emitter.finish()
   for (const [target, source] of emitter.copies) {
@@ -640,7 +622,7 @@ export function render(markdown: string, options: RenderOptions): Rendered {
     mkdirSync(dirname(target), { recursive: true })
     copyFileSync(source, target)
   }
-  return { html, warnings: [...new Set([...parseWarnings, ...warnings])], files }
+  return { html, warnings: [...new Set([...parseWarnings, ...nodeWarnings, ...warnings])], files }
 }
 
 function flag(argv: string[], name: string): string | undefined {

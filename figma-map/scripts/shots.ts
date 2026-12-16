@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
 // Downloads get_screenshot images without the agent retyping their URLs: finds the newest get_screenshot result for
-// each node id across recent transcripts and saves its image as <dir>/<name>.png.
+// each node id across recent transcripts and saves its image as <dir>/<name>.png, with the node id in <dir>/<name>.node.
 //   bun scripts/shots.ts --dir <dir> <node id>=<name> [<node id>=<name> …]
 // Run it outside the sandbox: inside it, Figma's CDN answers with an empty HTTP 202.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { saveCrop } from './lib/crops.ts'
 import { blocksOf, recentTranscripts, resultText, transcriptRoot } from './save-result.ts'
 
 export type Shot = { url: string; width: number; height: number; at: string }
@@ -69,7 +69,6 @@ async function main(argv: string[]) {
   let failed = false
   for (const [id, name] of pairs) {
     const shot = shots.get(id)
-    const file = join(dir, `${name}.png`)
     if (!shot) {
       console.log(`${name}.png: no get_screenshot result for ${id} in this session`)
       failed = true
@@ -81,7 +80,7 @@ async function main(argv: string[]) {
       failed = true
       continue
     }
-    writeFileSync(file, bytes)
+    saveCrop(dir, name, id, bytes)
     console.log(`${name}.png ${shot.width}×${shot.height} ${Math.round(bytes.length / 1024)} KB`)
   }
   if (failed) process.exit(1)
