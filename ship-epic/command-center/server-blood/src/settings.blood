@@ -1,0 +1,21 @@
+// What the user sets under the page's Settings: the toasts, the appearance, and the Claude profiles.
+namespace ship_ui
+
+@derive(std.Json, std.Eq)
+pub struct Settings { toasts: bool, theme: Theme, profiles: Vec<str> }
+
+/// Changes the settings the body names and returns all of them. A refused one leaves every setting as it was.
+pub fn change_settings(mut state: State, body: Fields) -> Settings needs { std.sys.Env, std.sys.Fs } fails { Refusal } {
+    let toasts = body.flag("toasts")
+    let word = body.text("theme", 40)
+    let theme = theme_named(word)
+    if theme is .None && !word.is_empty() { fail bad_request("theme must be one of: system, light, dark") }
+    let sets_profiles = body.is_list("profiles")
+    if toasts is .None && theme is .None && !sets_profiles {
+        fail bad_request("send toasts (true or false), theme (system, light or dark) or profiles (a list of folders)")
+    }
+    if sets_profiles { set_profiles(mut state, body.list("profiles"))? }
+    state.toasts = toasts ?? state.toasts
+    state.theme = theme ?? state.theme
+    Settings { toasts: state.toasts, theme: state.theme, profiles: state.profiles.clone() }
+}

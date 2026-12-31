@@ -1,16 +1,22 @@
 import { Switch, SwitchThumb } from "@ui-sdk/solid/switch";
 import type { JSX } from "@solidjs/web";
-import { popups, thumb, track } from "./header.css";
+import { settingName } from "./header.css";
+import { popups, popupsText, thumb, track } from "./header-popups.css";
 import { post } from "./store/live";
+import { small } from "./ui";
 
 /** Whether questions also pop up at the corner of the screen */
 export function PopupsSwitch(props: { isOn: boolean }): JSX.Element {
-  const title = () =>
-    props.isOn
-      ? "Questions also pop up at the corner of the screen. Click to stop them."
-      : "Questions wait here only. Click to pop them up again.";
   return (
-    <label class={popups} title={title()}>
+    <label class={popups}>
+      <span class={popupsText}>
+        <div class={settingName}>Pop-ups</div>
+        <div class={small}>
+          {props.isOn
+            ? "Questions also pop up at the corner of the screen."
+            : "Questions wait on this page only."}
+        </div>
+      </span>
       <Switch
         class={track}
         checked={props.isOn}
@@ -20,7 +26,6 @@ export function PopupsSwitch(props: { isOn: boolean }): JSX.Element {
       >
         <SwitchThumb class={thumb} />
       </Switch>
-      Pop-ups
     </label>
   );
 }

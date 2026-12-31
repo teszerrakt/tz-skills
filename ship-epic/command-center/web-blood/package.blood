@@ -1,0 +1,11 @@
+/// The /ship-epic command center's page in Blood: it holds what is on screen and writes the HTML.
+Package {
+    name: "page"
+    version: "1.1.0"
+    src: "src"
+    toolchain: "0.0.28"
+    deps: [
+        Dep { name: "html", source: .Blood }
+    ]
+    ffi: Ffi { symbols: ["open_page", "tell_page", "give_page", "draw_page", "list_effects", "read_page"] }
+}

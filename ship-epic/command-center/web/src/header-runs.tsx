@@ -2,7 +2,7 @@ import { For, Show } from "solid-js";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@ui-sdk/solid/select";
 import type { JSX } from "@solidjs/web";
 import {
-  menuButton,
+  runButton,
   runId,
   runItem,
   runItemTitle,
@@ -11,16 +11,18 @@ import {
   runList,
   runListHead,
   runName,
+  runNameTitle,
+  runNameTop,
 } from "./header.css";
 import { day } from "./model/time";
 import { runs } from "./store/live";
-import { past, showLiveRun, showPastRun } from "./store/view";
+import { isRunOnly, past, showLiveRun, showPastRun } from "./store/view";
 import { grow, Icon, status, StatusText } from "./ui";
 import type { RunListing } from "./wire";
 
 /** Where the server files items that named no run */
 const UNNAMED_RUN = "earlier";
-const OFFSET = 6;
+const OFFSET = 8;
 
 const nameOf = (run: RunListing): string => (run.id === UNNAMED_RUN ? "Earlier" : run.id);
 
@@ -87,17 +89,22 @@ export function RunMenu(): JSX.Element {
           value={run().id}
           onValueChange={show}
         >
-          <SelectTrigger class={menuButton} aria-label="Which run to show">
+          <SelectTrigger class={runButton} aria-label="Which run to show">
             <span class={runName}>
-              <span class={runId}>{nameOf(run())}</span> {run().title}
+              <span class={runNameTop}>
+                <span class={runId}>{nameOf(run())}</span>
+                <Show when={run().live}>
+                  <LiveMark />
+                </Show>
+              </span>{" "}
+              <Show when={!isRunOnly()}>
+                <span class={runNameTitle}>{run().title}</span>
+              </Show>
             </span>
-            <Show when={run().live}>
-              <LiveMark />
-            </Show>
             <Icon name="down" />
           </SelectTrigger>
           <SelectContent class={runList} align="start" sideOffset={OFFSET}>
-            <div class={runListHead}>Runs · {runs().length}</div>
+            <div class={runListHead}>{runs().length} runs</div>
             <For each={runs()} keyed={(listed) => listed.id}>
               {(listed) => <RunItem run={listed()} isCurrent={listed().id === run().id} />}
             </For>

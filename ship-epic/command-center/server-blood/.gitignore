@@ -1,0 +1,10 @@
+.blood/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+/ship_ui
+/src/assets.blood

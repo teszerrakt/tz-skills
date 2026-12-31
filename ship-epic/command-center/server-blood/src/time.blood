@@ -1,0 +1,25 @@
+// Times are ISO 8601 strings with milliseconds, the form the page and older state files use.
+namespace ship_ui
+
+priv const NS_PER_MS: i64 = 1_000_000
+
+pub fn now() -> str needs { std.sys.Clock } { iso(std.time.wall_ns()) }
+
+priv fn iso(ns: i64) -> str {
+    let at = std.time.utc(std.time.Timestamp { ns })
+    let ms = ns % 1_000_000_000 / NS_PER_MS
+    "${std.time.format_civil(at, "%Y-%m-%dT%H:%M:%S")}.${if ms < 10 { "00" } else if ms < 100 { "0" } else { "" }}${ms}Z"
+}
+
+/// How many nanoseconds ago a saved time was, never less than none. None when it is missing or not a time.
+pub fn since(iso: str, at_ns: i64) -> Option<i64> {
+    let then = try { std.time.parse_rfc3339(iso)? } catch { std.Malformed { .. } => { return .None } }
+    .Some(if at_ns > then.ns { at_ns - then.ns } else { 0 })
+}
+
+/// HH:MM on this machine's clock.
+pub fn clock(iso: str) -> str needs { std.sys.Clock } {
+    let at = std.time.parse_rfc3339(iso) ?? std.time.Timestamp { ns: std.time.wall_ns() }
+    let local = std.time.local(at) ?? std.time.utc(at)
+    std.time.format_civil(local, "%H:%M")
+}

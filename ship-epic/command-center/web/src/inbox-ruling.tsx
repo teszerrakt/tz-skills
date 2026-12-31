@@ -1,42 +1,47 @@
 import { Show } from "solid-js";
 import { Button } from "@ui-sdk/solid/button";
 import type { JSX } from "@solidjs/web";
-import { actions, claim } from "./inbox.css";
+import { actions, anchor, claim, ruling } from "./inbox.css";
 import { joined } from "./model/status";
 import { clearDraft, draft } from "./store/drafts";
 import { post } from "./store/live";
 import {
+  badge,
   btn,
-  btnMain,
+  btnSoft,
   cardForYou,
   DraftBox,
   facts,
-  grow,
-  Icon,
+  idText,
   inkText,
+  Mark,
   mono,
-  StatusText,
+  small,
 } from "./ui";
 import type { Finding } from "./wire";
 
 function Claim(props: { finding: Finding }): JSX.Element {
   const about = () => {
     const { id, severity, by } = props.finding;
-    return joined([id, severity, `found by ${by}`]);
+    return joined([`${id}, ${severity}`, `found by ${by}`]);
   };
   const word = () => (props.finding.outcome === "held" ? "held after a second look" : "open");
   return (
     <>
-      <div class={[facts, mono]}>
-        <span class={inkText}>{props.finding.ticket}</span>
+      <div class={[facts, small]}>
+        <span class={badge.you}>
+          <Mark name="alert" size="text" />
+          {word()}
+        </span>
+        <span class={[idText, inkText]}>{props.finding.ticket}</span>
         <span>{about()}</span>
-        <span class={grow} />
-        <StatusText status={{ word: word(), tone: "you" }} icon="alert" />
       </div>
-      <div class={claim}>{props.finding.claim}</div>
-      <Show when={props.finding.anchor}>
-        <div class={mono}>{props.finding.anchor}</div>
-      </Show>
+      <div>
+        <h3 class={claim}>{props.finding.claim}</h3>
+        <Show when={props.finding.anchor}>
+          <div class={[mono, anchor]}>{props.finding.anchor}</div>
+        </Show>
+      </div>
     </>
   );
 }
@@ -54,32 +59,28 @@ export function RulingCard(props: { finding: Finding }): JSX.Element {
   return (
     <div class={cardForYou}>
       <Claim finding={props.finding} />
-      <DraftBox
-        name={name()}
-        label="Note"
-        placeholder="A note for the worker or the follow-up (optional)"
-      />
-      <div class={actions}>
-        <Button
-          class={btn}
-          onClick={() => {
-            void rule("accept");
-          }}
-        >
-          <Icon name="clock" />
-          Accept for now
-        </Button>
-        <Button
-          class={btnMain}
-          onClick={() => {
-            void rule("fix");
-          }}
-        >
-          <Icon name="pencil" />
-          Send back to fix
-        </Button>
+      <div class={ruling}>
+        <DraftBox name={name()} label="Note" placeholder="A note to go with it (optional)" />
+        <div class={actions}>
+          <Button
+            class={btn}
+            onClick={() => {
+              void rule("accept");
+            }}
+          >
+            Accept for now
+          </Button>
+          <Button
+            class={btnSoft}
+            onClick={() => {
+              void rule("fix");
+            }}
+          >
+            Send back to fix
+          </Button>
+        </div>
       </div>
-      <div class={mono}>
+      <div class={small}>
         Accept saves it under Left for later. Send back resumes the worker to fix it.
       </div>
     </div>

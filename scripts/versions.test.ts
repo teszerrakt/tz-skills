@@ -29,7 +29,7 @@ test('the repo-rooted plugin ships its skills and agents; a sub-folder plugin sh
 })
 
 test("the command center's binary needs its own bump for a change in the page or the server, not in its docs", () => {
-  const page = ['ship-epic/command-center/web/src/app.tsx']
+  const page = ['ship-epic/command-center/web-blood/src/app.blood']
   expect(unbumped([binary], page, was('1.0.0'), () => '1.0.0')).toEqual(['command center'])
   expect(unbumped([binary], page, was('1.0.0'), () => '1.0.1')).toEqual([])
   expect(unbumped([binary], ['ship-epic/command-center/README.md'], was('1.0.0'), () => '1.0.0')).toEqual([])

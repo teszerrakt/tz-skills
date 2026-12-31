@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::refusal::{Refusal, Result};
 use crate::state::{Choice, Exhibit, Question, Source};
 
-/// The user's question picker takes four, "Ask the <role>" included.
+/// The user's question picker takes four, "Ask stakeholder" included.
 const MAX_OPTIONS: usize = 4;
 
 #[derive(Deserialize)]
@@ -44,7 +44,7 @@ struct Recommend {
 }
 
 impl Card {
-    /// "A" is 0. "Ask the <role>" comes after the last option.
+    /// "A" is 0. "Ask stakeholder" comes after the last option.
     fn recommended(&self) -> Option<usize> {
         let count = self.options.len() + usize::from(!self.owner.is_empty());
         (0..count).zip('A'..).find(|(_, letter)| self.recommend.option == letter.to_string()).map(|(index, _)| index)
@@ -62,7 +62,7 @@ impl Card {
             (self.disagree && self.sources.len() < 2, "things disagree, so sources has every one of them, two or more"),
             (self.sources.iter().any(|source| source.exhibit.is_none()), "a source shows nothing: a picture, or a short quote"),
             (self.sources.iter().any(|source| matches!(source.exhibit, Some(Exhibit::Html(_)))), "a source is html: show the thing itself"),
-            (self.options.len() < 2 || count > MAX_OPTIONS, "give two to four options, \"Ask the ...\" counted among them"),
+            (self.options.len() < 2 || count > MAX_OPTIONS, "give two to four options, \"Ask stakeholder\" counted among them"),
             (shown > 0 && shown < self.options.len(), "one option shows what it looks like, so all of them do"),
             (no_facts > 0 && no_facts < self.options.len(), "one option has facts, so all of them do"),
             (self.recommended().is_none(), "recommend.option is no option's letter"),

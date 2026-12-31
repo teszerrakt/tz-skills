@@ -1,0 +1,126 @@
+// What the judges and the review threads said, by ticket.
+namespace page
+
+/// An outcome as the page shows it: also `Working` while its worker is active, and `SentBack` once the user asked for a fix.
+@derive(Copy, std.Eq)
+pub enum Shown { Was(Outcome), Working, SentBack }
+
+pub struct ShownFinding {
+    pub id: str
+    /// The judge that found it.
+    pub by: str
+    /// Who to name: a review thread names its author.
+    pub finder: str
+    pub url: str
+    pub severity: Severity
+    pub claim: str
+    pub anchor: str
+    pub outcome: Shown
+    /// The outcomes it had before, oldest first.
+    pub past: Vec<Outcome>
+    pub at: str
+}
+
+pub struct JudgeGroup {
+    pub by: str
+    /// Its latest whole-review result, or empty.
+    pub verdict: str
+    pub open: u64
+    /// Open ones first, then by severity.
+    pub findings: Vec<ShownFinding>
+}
+
+/// Review threads carry no time, and come after every judge that does.
+priv const NO_TIME: str = "9999"
+
+priv fn named(by: str) -> str { if by.is_empty() { "review" } else { by.clone() } }
+
+pub fn ShownFinding.is_open(f: ShownFinding) -> bool { f.outcome is .Working | .SentBack | .Was(.Open) | .Was(.Held) }
+
+priv fn from_finding(f: Finding, is_active: bool) -> ShownFinding {
+    let is_fix_asked = f.fix_asked is .Some(_) && f.is_unsettled()
+    let outcome: Shown = if is_active && (f.outcome is .Open || is_fix_asked) { .Working } else if is_fix_asked { .SentBack } else { .Was(f.outcome) }
+    ShownFinding {
+        id: f.id.clone(), by: named(f.by), finder: f.by.clone(), url: "", severity: f.severity, claim: f.claim.clone()
+        anchor: f.anchor.clone(), outcome, past: [before.outcome for before in f.history], at: f.at.clone()
+    }
+}
+
+priv fn from_thread(thread: ReviewItem, is_active: bool) -> ShownFinding {
+    ShownFinding {
+        id: thread.id.clone(), by: thread.by.clone(), finder: if thread.author.is_empty() { thread.by.clone() } else { thread.author.clone() }
+        url: thread.url.clone(), severity: thread.severity, claim: thread.claim.clone(), anchor: thread.anchor.clone()
+        outcome: if is_active && thread.outcome is .Open { .Working } else { .Was(thread.outcome) }, past: [], at: NO_TIME
+    }
+}
+
+/// The judges' findings on a ticket, then its PR's review threads.
+priv fn findings_on(s: State, ticket: str) -> Vec<ShownFinding> {
+    let is_active = match s.workers.get_view(ticket) { .Some(worker) => worker.stopped is .None, .None => false }
+    let found = [from_finding(f, is_active) for f in s.findings if f.ticket == ticket]
+    if s.prs.get_view(ticket) is .Some(pr) && pr.checks is .Some(checks) {
+        for thread in checks.items { found.push(from_thread(thread, is_active)) }
+    }
+    found
+}
+
+/// Whether a judge or a review thread has said something about a ticket.
+pub fn State.is_reviewed(s: State, ticket: str) -> bool {
+    s.reviews.any { review => review.ticket == ticket } || !findings_on(s, ticket).is_empty()
+}
+
+/// One group per judge, in the order they first spoke.
+pub fn State.judge_groups(s: State, ticket: str) -> Vec<JudgeGroup> {
+    let found = findings_on(s, ticket)
+    let spoke = [(review.at.clone(), named(review.by)) for review in s.reviews if review.ticket == ticket]
+    for finding in found { spoke.push((finding.at.clone(), finding.by.clone())) }
+    spoke.sort_by_key { entry => entry.0.clone() }
+
+    let groups: Vec<JudgeGroup> = []
+    for entry in spoke {
+        if groups.any({ group => group.by == entry.1 }) { continue }
+        let verdict = ""
+        for review in s.reviews {
+            if review.ticket == ticket && named(review.by) == entry.1 { verdict = review.verdict.clone() }
+        }
+        let findings = [finding.clone() for finding in found if finding.by == entry.1]
+        findings.sort_by { a, b =>
+            if a.is_open() != b.is_open() { if a.is_open() { .Less } else { .Greater } } else { a.severity.cmp(b.severity) }
+        }
+        groups.push(JudgeGroup { by: entry.1.clone(), verdict, open: findings.count { f => f.is_open() }, findings })
+    }
+    groups
+}
+
+/// Open or held findings on a ticket whose worker has stopped: nobody works them unless the user rules.
+pub fn State.to_rule(s: State) -> Vec<Finding> {
+    let left: Vec<Finding> = []
+    for f in s.findings {
+        let is_done = match s.workers.get_view(f.ticket) { .Some(worker) => worker.stopped is .Some(.Done), .None => false }
+        let is_merged = match s.prs.get_view(f.ticket) { .Some(pr) => pr.state is .Merged, .None => false }
+        if f.is_unsettled() && f.fix_asked is .None && is_done && !is_merged { left.push(f.clone()) }
+    }
+    left.sort_by_key { f => f.severity }
+    left
+}
+
+/// Every ticket a reviewer has said something about, in the order they first did.
+pub fn State.reviewed_tickets(s: State) -> Vec<str> {
+    let seen: Vec<str> = []
+    for f in s.findings { if !seen.contains(f.ticket) { seen.push(f.ticket.clone()) } }
+    for review in s.reviews { if !seen.contains(review.ticket) { seen.push(review.ticket.clone()) } }
+    seen
+}
+
+/// The element a story scrolls to for one judge's findings.
+pub fn judge_id(ticket: str, by: str) -> str {
+    let id = "j-$ticket-"
+    let was_word = true
+    for c in by.chars() {
+        let code = c.to_u64()
+        let is_word = (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122)
+        if is_word { id.push_char(c) } else if was_word { id.push("-") }
+        was_word = is_word
+    }
+    id
+}

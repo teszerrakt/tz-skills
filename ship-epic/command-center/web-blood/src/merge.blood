@@ -1,0 +1,72 @@
+// The order the PRs merge in: what landed, what can land next, and what has no PR yet.
+namespace page
+
+priv fn checks_text(checks: Checks) -> str {
+    let ci = match checks.ci {
+        .Green => "CI green",
+        .Running => "CI running",
+        .Failing => "CI failing: ${std.text.join(checks.failing, ", ")}",
+        .None => "no CI",
+    }
+    let bot = match checks.bot {
+        .Reviewed => "CodeRabbit reviewed",
+        .Limited => "CodeRabbit rate limited, not reviewed yet",
+        .Skipped => "CodeRabbit skipped it",
+        .Waiting => "CodeRabbit not done",
+        .None => "no review bot",
+    }
+    joined([
+        ci, bot
+        if checks.threads > 0 { "${count(checks.threads, "thread")} open" } else { "" }
+        if checks.conflict is .Some(true) { "conflicts" } else { "" }
+    ])
+}
+
+priv fn merge_row(t: Ticket, place: str, state: Status) -> html.Html {
+    let title = t.title.clone()
+    let link = html""
+    if t.pr is .Some(pr) {
+        if title.is_empty() { title = pr.title.clone() }
+        let checks = match pr.checks { .Some(checks) => html"<span>${checks_text(checks)}</span>", .None => html"" }
+        link = html"${out_link(pr.url, .Pr, "#${pr.number}")}$checks"
+    }
+    html"""
+        <div class='row merge-line' data-key='${t.id}'>
+            <span class='merge-place'>$place</span>
+            <div class='merge-text'>
+                <div class='row-title'>$title</div>
+                <div class='facts small'><span class='id-text'>${t.id}</span>$link</div>
+            </div>
+            <span class='merge-status'>${status_text(state)}</span>
+        </div>
+        """
+}
+
+priv fn merge_group(title: str, move rows: Vec<html.Html>) -> html.Html {
+    if rows.is_empty() { return html"" }
+    html"${section(title, rows.len(), "")}<div class='sheet rows'>$rows</div>"
+}
+
+priv fn merged_status(a: App, t: Ticket) -> Status {
+    let at = match t.pr { .Some(pr) => a.clock.time(pr.merged_at), .None => "" }
+    status(if at.is_empty() { "merged" } else { "merged $at" }, .Ok)
+}
+
+/// Why a ticket has no PR to merge yet.
+priv fn without_pr_status(t: Ticket, merged: Vec<Ticket>) -> Status {
+    let is_behind = !t.after.is_empty() && merged.all { ahead => ahead.id != t.after }
+    status(if is_behind { "starts after ${t.after}" } else { t.status.word.clone() }, .Wait)
+}
+
+fn merges(a: App, s: State, all: Vec<Ticket>) -> html.Html {
+    let planned = counted(s, all)
+    if !planned.any({ t => t.pr is .Some(_) }) {
+        return empty("No PR yet", "PRs show up here once a worker opens one. The order follows which ticket waits for which.")
+    }
+    let order = merge_order(planned)
+    let landed = order.merged.len()
+    let merged = [merge_row(order.merged[i], "${i + 1}", merged_status(a, order.merged[i])) for i in 0..landed]
+    let next = [merge_row(order.next[i], "${landed + i + 1}", order.next[i].merge ?? order.next[i].status) for i in 0..order.next.len()]
+    let without = [merge_row(t, "", without_pr_status(t, order.merged)) for t in order.without_pr]
+    html"${merge_group("Merged", move merged)}${merge_group("Merge next, in this order", move next)}${merge_group("No PR yet", move without)}"
+}

@@ -1,0 +1,126 @@
+// Reviewer findings on a ticket, the user's ruling on the open ones, and follow-ups.
+namespace ship_ui
+
+priv const SEVERITIES: str = "blocker, major, minor, note"
+priv const OUTCOMES: str = "open, fixed, refused, withdrawn, held, accepted"
+
+pub enum RecordedFinding {
+    New(Finding),
+    Updated(Finding),
+    /// A whole review's result, posted with a verdict and no finding id.
+    Verdict(Review),
+}
+
+/// Records a finding, or a whole review's verdict when no id is given.
+/// One finding per (ticket, run, id): a re-send with the same id updates it.
+pub fn record_finding(mut state: State, body: Fields) -> RecordedFinding needs { std.sys.Clock } fails { Refusal } {
+    let ticket = body.text("ticket", 40)
+    if ticket.is_empty() { fail bad_request("ticket is required") }
+    let run = state.run_for(ticket, body.text("run", 40))
+    let id = body.text("id", 20)
+    let by = body.text("by", 60)
+    let verdict = body.text("verdict", 60)
+
+    if id.is_empty() {
+        if verdict.is_empty() { fail bad_request("id is required, or --verdict alone for a whole review") }
+        let review = Review { ticket: ticket.clone(), run, by: by.clone(), verdict: verdict.clone(), at: now() }
+        state.log_event(ticket, "review", "${if by.is_empty() { "A review" } else { by }}: $verdict", "")
+        state.reviews.push(review.clone())
+        return .Verdict(review)
+    }
+
+    let severity: Option<Severity> = one_of<Severity>(body, "severity", SEVERITIES)?
+    let outcome: Option<Outcome> = one_of<Outcome>(body, "outcome", OUTCOMES)?
+    let claim = body.text("claim", 2000)
+    let anchor = body.text("anchor", 300)
+
+    let .Some(at) = state.findings.find_index { f => f.ticket == ticket && f.run == run && f.id == id } else {
+        if claim.is_empty() { fail bad_request("claim is required for a new finding") }
+        let finding = Finding {
+            ticket: ticket.clone(),
+            run,
+            id: id.clone(),
+            by: by.clone(),
+            claim: claim.clone(),
+            severity: severity ?? .Note,
+            anchor,
+            outcome: outcome ?? .Open,
+            at: now(),
+        }
+        let from = if by.is_empty() { "a review" } else { by }
+        state.log_event(ticket, "finding", "$id ${word(finding.severity)} from $from: ${word(finding.outcome)}", claim)
+        state.findings.push(finding.clone())
+        return .New(finding)
+    }
+
+    let finding = state.findings[at].clone()
+    let changed_to = outcome.filter { outcome => outcome != finding.outcome }
+    if changed_to is .Some(outcome) { finding.settle(outcome) }
+    if severity is .Some(severity) { finding.severity = severity }
+    if !by.is_empty() { finding.by = by }
+    if !claim.is_empty() { finding.claim = claim }
+    if !anchor.is_empty() { finding.anchor = anchor }
+    if !verdict.is_empty() { finding.verdict = .Some(verdict) }
+    finding.updated_at = .Some(now())
+
+    state.findings[at] = finding.clone()
+    if changed_to is .Some(outcome) { state.log_event(ticket, "finding", "$id is now ${word(outcome)}", finding.claim) }
+    .Updated(finding)
+}
+
+priv fn Finding.settle(mut f: Finding, outcome: Outcome) {
+    f.history.push(PastOutcome { outcome: f.outcome, at: f.updated_at.clone() ?? f.at.clone() })
+    f.outcome = outcome
+}
+
+/// The user's ruling on a finding a reviewer left open: accept it as a known gap, or send it back to be fixed.
+pub fn rule_on(mut state: State, body: Fields) -> Finding needs { std.sys.Clock, std.sys.Random } fails { Refusal } {
+    let ticket = body.text("ticket", 40)
+    let id = body.text("id", 20)
+    let run = body.text("run", 40)
+    let .Some(at) = state.findings.find_index { f => f.ticket == ticket && f.id == id && (run.is_empty() || f.run == run) } else {
+        fail not_found("no such finding")
+    }
+
+    let finding = state.findings[at].clone()
+    let time = now()
+    let note = body.text("note", 600)
+    let summary = match body.text("choice", 20) {
+        "accept" => {
+            finding.settle(.Accepted)
+            finding.ruling = .Some(note.clone())
+            state.follow_ups.push(FollowUp {
+                id: short_id()?,
+                ticket: ticket.clone(),
+                sentence: if note.is_empty() { finding.claim.clone() } else { "${finding.claim} $note" },
+                anchor: .Some(finding.anchor.clone()),
+                at: time.clone(),
+                from_finding: .Some(id.clone()),
+            })
+            "You accepted $id for now"
+        }
+        "fix" => {
+            finding.fix_asked = .Some(time.clone())
+            finding.fix_note = .Some(note)
+            "You sent $id back to be fixed"
+        }
+        _ => { fail bad_request("choice must be accept or fix") }
+    }
+    finding.updated_at = .Some(time)
+
+    state.findings[at] = finding.clone()
+    state.log_event(ticket, "finding", summary, finding.claim)
+    finding
+}
+
+pub fn add_follow_up(mut state: State, body: Fields) needs { std.sys.Clock, std.sys.Random } fails { Refusal } {
+    let sentence = body.text("sentence", 600)
+    if sentence.is_empty() { fail bad_request("sentence is required") }
+    state.follow_ups.push(FollowUp {
+        id: short_id()?,
+        ticket: body.text("ticket", 40),
+        sentence,
+        anchor: .Some(body.text("anchor", 300)),
+        at: now(),
+    })
+}

@@ -1,0 +1,113 @@
+// What the run ships, how far each ticket is, and what it leaves for later.
+namespace page
+
+priv fn about(s: State) -> html.Html {
+    let title = "No run is set yet"
+    let text = "The orchestrator sets this when a run starts."
+    if s.run is .Some(run) {
+        title = if !run.title.is_empty() { run.title.clone() } else if run.id == "earlier" { "Earlier, unnamed" } else { run.id.clone() }
+        text = run.summary.clone()
+    }
+    let below = if text.is_empty() { html"" } else { html"<div class='run-about-text'>$text</div>" }
+    html"<div class='run-about'><h1 class='run-title'>$title</h1>$below</div>"
+}
+
+/// How much of the run has merged, and what holds up the rest.
+priv fn progress(s: State, planned: Vec<Ticket>) -> html.Html {
+    if planned.is_empty() { return html"" }
+    let merged = [t.tone() for t in planned if t.is_merged()]
+    let landed = merged.len()
+    for t in planned { if !t.is_merged() { merged.push(t.tone()) } }
+    let stopped = s.stopped_text()
+    let held = if stopped.is_empty() { html"" } else { html"<div class='badge badge-you run-stopped'>$stopped</div>" }
+    html"<div class='run-progress'><div class='run-merged'><b class='run-merged-count'>$landed</b> of ${planned.len()} merged</div>${course(landed, merged)}$held</div>"
+}
+
+/// When it merged, else how long ago its worker last said something.
+priv fn last_seen(a: App, t: Ticket) -> str {
+    if t.is_merged() { return match t.pr { .Some(pr) => a.clock.time(pr.merged_at), .None => "" } }
+    let at = match t.worker { .Some(worker) => worker.at.clone(), .None => "" }
+    if at.is_empty() || a.past is .Some(_) { a.clock.time(at) } else { a.clock.ago(at) }
+}
+
+/// "resets at 18:00" of "ran out of usage, resets at 18:00", beside a status that says the rest.
+pub fn after_word(text: str, said: str) -> str {
+    if !text.starts_with(said) { return text.clone() }
+    let rest = text[said.len()..text.len()].clone()
+    let is_repeated = rest.is_empty() || rest.starts_with(",") || rest.starts_with(".") || rest.starts_with(":") || rest.starts_with(";")
+    if !is_repeated { return text.clone() }
+    let from = std.text.skip_bytes(rest, 0) { b => b == 44 || b == 46 || b == 58 || b == 59 || std.text.is_ascii_space(b) }
+    rest[from..rest.len()].clone()
+}
+
+/// What its worker says it does, unless the status already says why it stands still.
+priv fn doing(t: Ticket) -> str {
+    if t.is_over() || t.phase is .Stopped(.Question) { return "" }
+    match t.worker { .Some(worker) => after_word(worker.doing, t.status.word), .None => "" }
+}
+
+priv fn ticket_row(a: App, t: Ticket) -> html.Html {
+    let after = if t.phase is .Queued && !t.after.is_empty() { html"<span>after ${t.after}</span>" } else { html"" }
+    let pace = if t.step > 0 && !t.is_over() { html"<span>${t.step} of ${t.steps}</span>" } else { html"" }
+    let says = doing(t)
+    html"""
+        <button type='button' class='press ticket' data-key='${t.id}' data-do='ticket' data-id='${t.id}' ${html.attr_if("aria-current", "true", a.open_ticket == t.id)} ${html.flag("data-merged", t.is_merged())}>
+            ${dial(t.tone(), t.status.mark, t.step_tones())}
+            <span class='ticket-text'>
+                <span class='${if t.is_merged() { "ticket-title run-settled" } else { "ticket-title" }}'>${t.name()}</span>
+                <span class='ticket-facts'>
+                    <span class='id-text'>${t.id}</span>
+                    <span class='ticket-word tone-${word(t.tone())}'>${t.status.word}</span>
+                    $after
+                    <span class='grow'></span>
+                    <span class='ticket-pace'>$pace<span class='ticket-seen'>${last_seen(a, t)}</span></span>
+                </span>
+                ${if says.is_empty() { html"" } else { html"<span class='small'>$says</span>" }}
+            </span>
+        </button>
+        """
+}
+
+/// Every ticket in the order of work, with where it is. A click opens its story.
+priv fn ticket_groups(a: App, all: Vec<Ticket>) -> html.Html {
+    let groups = [t.group for t in all if t.group > 0]
+    groups.sort()
+    groups.dedup()
+    let parts: Vec<html.Html> = []
+    for i in 0..groups.len() {
+        if groups.len() > 1 {
+            parts.push(html"<div class='run-group-name'>${if i == 0 { "First" } else if i == groups.len() - 1 { "Last" } else { "Then" }}</div>")
+        }
+        for t in all { if t.group == groups[i] { parts.push(ticket_row(a, t)) } }
+    }
+    let unplanned = [ticket_row(a, t) for t in all if t.group == 0]
+    if !unplanned.is_empty() && !groups.is_empty() { parts.push(html"<div class='run-group-name'>Not in the plan</div>") }
+    let nobody = if all.is_empty() { html"<div class='summary run-nobody'>No worker has reported yet.</div>" } else { html"" }
+    html"<div class='tickets'>$parts$unplanned$nobody</div>"
+}
+
+/// The follow-ups the run leaves behind.
+priv fn later(s: State) -> html.Html {
+    if s.follow_ups.is_empty() { return html"" }
+    html"<div class='run-part'><h2 class='run-part-name'>Left for later</h2><ul class='run-later'>${[html"<li>${f.sentence}</li>" for f in s.follow_ups]}</ul></div>"
+}
+
+priv fn detail(name: str, text: str) -> html.Html {
+    if text.is_empty() { html"" } else { html"<dt class='run-detail-name'>$name</dt><dd class='run-detail-value'>$text</dd>" }
+}
+
+/// Where the run comes from and where its PRs go.
+priv fn details(a: App, s: State) -> html.Html {
+    let .Some(run) = s.run else { return html"" }
+    let target = if run.target.is_empty() { "" } else { "PRs go to ${run.target}" }
+    let session = html""
+    if s.sessions.get_view(ORCHESTRATOR_SESSION) is .Some(own) {
+        let gone = if own.status == "gone" { html"<div>session ended</div>" } else { html"" }
+        session = html"<dt class='run-detail-name'>Session</dt><dd class='run-detail-value'>${attach_line(a, own)}$gone</dd>"
+    }
+    html"<div class='run-part'><h2 class='run-part-name'>About this run</h2><dl class='run-details'>${detail("Repo", joined([run.repo.clone(), target]))}${detail("Started", a.clock.time(run.started_at))}${detail("Runs on", run.place)}$session</dl></div>"
+}
+
+fn run_panel(a: App, s: State, all: Vec<Ticket>) -> html.Html {
+    html"<div class='run-panel'>${about(s)}${progress(s, counted(s, all))}${ticket_groups(a, all)}${later(s)}${details(a, s)}</div>"
+}

@@ -294,6 +294,7 @@ mod tests {
     use super::*;
     use crate::fields::body;
     use crate::questions;
+    use crate::state::Theme;
 
     fn run(id: &str, ticket: &str) -> Fields {
         body(json!({"id": id, "title": format!("Run {id}"), "tickets": [{"ticket": ticket}]}))
@@ -362,6 +363,15 @@ mod tests {
         assert!(!state.toasts);
         start(&mut state, &body(json!({"id": "day"})), folder.path()).unwrap();
         assert!(state.toasts);
+    }
+
+    #[test]
+    fn the_theme_outlives_a_run() {
+        let folder = TempDir::new().unwrap();
+        let mut state = State { theme: Theme::Dark, ..State::default() };
+        start(&mut state, &run("one", "T-1"), folder.path()).unwrap();
+        start(&mut state, &run("two", "T-2"), folder.path()).unwrap();
+        assert_eq!(state.theme, Theme::Dark);
     }
 
     #[test]

@@ -4,23 +4,27 @@ import type { JSX } from "@solidjs/web";
 import {
   box,
   boxes,
+  boxLetter,
+  boxName,
+  boxPick,
+  boxShown,
   boxText,
-  choose,
   optionDetail,
-  optionNumber,
   picked,
 } from "./inbox-options.css";
-import { letter } from "./model/questions";
+import { Tradeoffs } from "./inbox-tradeoffs";
+import { letter, whyPick } from "./model/questions";
+import { past } from "./store/view";
 import {
-  badge,
   btn,
   btnMain,
   ExhibitBody,
+  flush,
+  Letter,
   option,
-  optionName,
   options,
+  Recommended,
   rowText,
-  Table,
   Words,
 } from "./ui";
 import type { Exhibit, Question } from "./wire";
@@ -42,19 +46,23 @@ function OptionButton(props: {
   onPick: () => void;
 }): JSX.Element {
   return (
-    <Button class={[option, { [picked]: props.isRecommended }]} onClick={props.onPick}>
-      <span class={optionNumber}>{letter(props.index)}</span>
+    <Button
+      class={[option, { [picked]: props.isRecommended }]}
+      disabled={past() !== null}
+      onClick={props.onPick}
+    >
+      <Letter index={props.index} isRecommended={props.isRecommended} />
       <span class={rowText}>
-        <div class={optionName}>{props.option.label}</div>
+        <div>{props.option.label}</div>
+        <Show when={props.isRecommended}>
+          <Recommended />
+        </Show>
         <Show when={props.option.detail}>
           <div class={optionDetail}>
             <Words text={props.option.detail} />
           </div>
         </Show>
       </span>
-      <Show when={props.isRecommended}>
-        <span class={badge.run}>Recommended</span>
-      </Show>
     </Button>
   );
 }
@@ -84,12 +92,12 @@ function PickButton(props: OptionsProps & { index: number }): JSX.Element {
   return (
     <Button
       class={isRecommended() ? btnMain : btn}
+      disabled={past() !== null}
       onClick={() => {
         props.onPick(props.question.options[props.index]?.label ?? "");
       }}
     >
       Pick {letter(props.index)}
-      {isRecommended() ? " · recommended" : ""}
     </Button>
   );
 }
@@ -101,39 +109,28 @@ function Boxes(props: OptionsProps): JSX.Element {
       <For each={props.question.options}>
         {(choice, index) => (
           <div class={[box, { [picked]: index() === props.question.recommended }]}>
-            <b>
-              {letter(index())} · {choice.label}
-            </b>
-            <ExhibitBody exhibit={choice} name={choice.label} />
+            <span class={boxLetter}>
+              <Letter index={index()} isRecommended={index() === props.question.recommended} />
+            </span>
+            <div class={boxName}>
+              {choice.label}
+              <Show when={index() === props.question.recommended}>
+                <Recommended because={whyPick(props.question)} />
+              </Show>
+            </div>
             <div class={boxText}>
               <Words text={choice.detail} />
             </div>
-            <PickButton {...props} index={index()} />
+            <div class={[flush, boxShown]}>
+              <ExhibitBody exhibit={choice} name={choice.label} />
+            </div>
+            <div class={boxPick}>
+              <PickButton {...props} index={index()} />
+            </div>
           </div>
         )}
       </For>
     </div>
-  );
-}
-
-/** Choices that are prose, a row each */
-function Tradeoffs(props: OptionsProps): JSX.Element {
-  const names = () => Object.keys(props.question.options[0]?.facts ?? {});
-  const rows = () =>
-    props.question.options.map((choice, index) => [
-      `**${letter(index)} · ${choice.label}**`,
-      ...names().map((name) => choice.facts?.[name] ?? ""),
-      choice.detail,
-    ]);
-  return (
-    <>
-      <Table rows={[["Option", ...names(), "What you get"], ...rows()]} />
-      <div class={choose}>
-        <For each={props.question.options}>
-          {(_choice, index) => <PickButton {...props} index={index()} />}
-        </For>
-      </div>
-    </>
   );
 }
 
@@ -146,7 +143,10 @@ export function QuestionOptions(props: OptionsProps): JSX.Element {
         <Boxes {...props} />
       </Match>
       <Match when={first()?.facts}>
-        <Tradeoffs {...props} />
+        <Tradeoffs
+          question={props.question}
+          pick={(index) => <PickButton {...props} index={index} />}
+        />
       </Match>
     </Switch>
   );

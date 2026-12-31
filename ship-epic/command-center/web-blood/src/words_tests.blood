@@ -1,0 +1,25 @@
+namespace page
+
+test "options are lettered from A" { std.test.assert_eq("letters", [letter(i) for i in 0..3], ["A", "B", "C"]) }
+
+fn shown_pieces(text: str) -> Vec<str> {
+    ["${match piece.kind { .Plain => "plain", .Code => "code", .Bold => "bold", .Link => "link" }}:${piece.text}" for piece in pieces(text)]
+}
+
+test "text splits at its marks and keeps the rest as it is" {
+    std.test.assert_eq("pieces", shown_pieces("Use `a_b` or **not**, see [the note](https://x.test/1)."), [
+        "plain:Use ", "code:a_b", "plain: or ", "bold:not", "plain:, see ", "link:the note", "plain:."
+    ])
+}
+
+test "only a web address becomes a link" {
+    std.test.assert_eq("pieces", shown_pieces("[x](javascript:alert)"), ["plain:[x](javascript:alert)"])
+}
+
+test "times are read on this machine's clock, across a change to summer time" {
+    let clock = Clock { now: 0, shifts: [Shift { from: 0, minutes: 60 }, Shift { from: 1806195600000, minutes: 120 }] }
+    std.test.assert_eq("winter", clock.time("2027-01-01T23:30:00Z"), "00:30")
+    std.test.assert_eq("its day", clock.day("2027-01-01T23:30:00Z"), "2 Jan")
+    std.test.assert_eq("summer", clock.time("2027-07-01T10:00:00Z"), "12:00")
+    std.test.assert_eq("never", clock.time(""), "")
+}

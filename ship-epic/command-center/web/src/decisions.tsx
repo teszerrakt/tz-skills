@@ -1,20 +1,21 @@
-import { createSignal, For, Show } from "solid-js";
+import { For, Show } from "solid-js";
 import { Button } from "@ui-sdk/solid/button";
 import type { JSX } from "@solidjs/web";
 import {
   about,
+  asked,
+  change,
   changed,
   choice,
   decision as decisionLook,
   decisionText,
   note,
-  spaced,
 } from "./decisions.css";
 import { ChangeForm } from "./decisions-change";
 import { joined } from "./model/status";
 import { clock } from "./model/time";
-import { past } from "./store/view";
-import { btn, Empty, Icon, inkText, Label, row, rowTitle, toneText } from "./ui";
+import { changing, past, showChange } from "./store/view";
+import { btn, Empty, idText, inkText, row, rows, Section, toneText } from "./ui";
 import { ORCHESTRATOR_TICKET } from "./wire";
 import type { Decision, State } from "./wire";
 
@@ -44,13 +45,13 @@ function DecisionText(props: { decision: Decision }): JSX.Element {
   return (
     <div class={decisionText}>
       <div class={about}>
-        <span class={inkText}>{isRun() ? "Orchestrator" : props.decision.ticket}</span>
+        <span class={[idText, inkText]}>{isRun() ? "Orchestrator" : props.decision.ticket}</span>
         <Show when={props.decision.by === "orchestrator"} fallback={<span>you decided</span>}>
-          <span class={toneText.you}>{props.decision.dn} · decided while you were away</span>
+          <span class={toneText.you}>{props.decision.dn}, decided for you</span>
         </Show>
         <span>{clock(props.decision.at)}</span>
       </div>
-      <div class={rowTitle}>{props.decision.question}</div>
+      <div class={asked}>{props.decision.question}</div>
       <div class={choice}>{props.decision.choice}</div>
       <Show when={changeText(props.decision)}>{(text) => <div class={changed}>{text()}</div>}</Show>
       <Show when={props.decision.note}>
@@ -61,13 +62,14 @@ function DecisionText(props: { decision: Decision }): JSX.Element {
 }
 
 function DecisionRow(props: { decision: Decision; state: State }): JSX.Element {
-  const [isChanging, setChanging] = createSignal(false);
+  const isChanging = () => changing() === props.decision.id;
   // A finished worker reads no more answers, and the orchestrator's own question has no worker
   const isOver = () => {
     const stopped = props.state.workers[props.decision.ticket]?.stopped;
     const isRun = props.decision.ticket === ORCHESTRATOR_TICKET;
     return isRun || stopped === "done" || stopped === "merged";
   };
+  let button: HTMLElement | null = null;
   const canChange = () => past() === null && !isChanging() && props.decision.options.length > 1;
   return (
     <div class={row}>
@@ -75,12 +77,14 @@ function DecisionRow(props: { decision: Decision; state: State }): JSX.Element {
         <DecisionText decision={props.decision} />
         <Show when={canChange()}>
           <Button
-            class={btn}
+            class={[btn, change]}
+            ref={(made) => {
+              button = made;
+            }}
             onClick={() => {
-              setChanging(true);
+              showChange(props.decision.id);
             }}
           >
-            <Icon name="pencil" />
             Change
           </Button>
         </Show>
@@ -90,7 +94,11 @@ function DecisionRow(props: { decision: Decision; state: State }): JSX.Element {
           decision={props.decision}
           isOver={isOver()}
           onClose={() => {
-            setChanging(false);
+            showChange("");
+            // After the frame that puts the button back in the form's place
+            requestAnimationFrame(() => {
+              button?.focus({ preventScroll: true });
+            });
           }}
         />
       </Show>
@@ -100,9 +108,11 @@ function DecisionRow(props: { decision: Decision; state: State }): JSX.Element {
 
 function DecisionRows(props: { decisions: Decision[]; state: State }): JSX.Element {
   return (
-    <For each={props.decisions} keyed={(decision) => decision.id}>
-      {(decision) => <DecisionRow decision={decision()} state={props.state} />}
-    </For>
+    <div class={rows}>
+      <For each={props.decisions} keyed={(decision) => decision.id}>
+        {(decision) => <DecisionRow decision={decision()} state={props.state} />}
+      </For>
+    </div>
   );
 }
 
@@ -113,19 +123,19 @@ export function Decisions(props: { state: State }): JSX.Element {
   return (
     <>
       <Show when={by("orchestrator").length > 0}>
-        <Label icon="clock">
-          Decided while you were away · {by("orchestrator").length} · change any you disagree with
-        </Label>
+        <Section
+          title="Decided while you were away"
+          count={by("orchestrator").length}
+          hint={past() === null ? "Change any you disagree with." : undefined}
+        />
         <DecisionRows decisions={by("orchestrator")} state={props.state} />
       </Show>
       <Show when={by("you").length > 0}>
-        <Label icon="user" class={by("orchestrator").length > 0 ? spaced : undefined}>
-          Your answers · {by("you").length}
-        </Label>
+        <Section title="Your answers" count={by("you").length} />
         <DecisionRows decisions={by("you")} state={props.state} />
       </Show>
       <Show when={props.state.decisions.length === 0}>
-        <Empty title="No decisions yet.">Each answer you give lands here.</Empty>
+        <Empty title="No decisions yet">Each answer you give lands here.</Empty>
       </Show>
     </>
   );

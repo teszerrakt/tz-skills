@@ -1,0 +1,84 @@
+// The pictures on question cards. `ask` copies each one into the data folder, since a session's scratch files
+// can be gone before the user looks.
+namespace ship_ui
+
+/// The media type of a picture the page can show, or None for any other file.
+pub fn picture_type(name: str) -> Option<str> {
+    match picture_ending(name) {
+        "png" => .Some("image/png"),
+        "jpg" | "jpeg" => .Some("image/jpeg"),
+        "webp" => .Some("image/webp"),
+        "gif" => .Some("image/gif"),
+        _ => .None,
+    }
+}
+
+priv fn picture_ending(name: str) -> str {
+    (std.path.extension_in(std.path.host_flavor(), name) ?? "").lower()
+}
+
+/// The card with every picture it names copied, by a path from the card's own folder, and the copy's address in its place.
+pub fn keep_pictures(card: std.json.Value, card_dir: str, pictures_dir: str) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Random }
+    fails { Refusal }
+{
+    let .Object { keys, values } = card else { return card.clone() }
+    let kept = std.json.object()
+    for i in 0..keys.len() {
+        let has_pictures = keys[i] == "sources" || keys[i] == "context" || keys[i] == "options"
+        kept.push(keys[i], if has_pictures { keep_in_list(values[i], card_dir, pictures_dir)? } else { values[i].clone() })
+    }
+    std.json.ObjectBuilder.finish(move kept)
+}
+
+priv fn keep_in_list(list: std.json.Value, card_dir: str, pictures_dir: str) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Random }
+    fails { Refusal }
+{
+    let .List { items } = list else { return list.clone() }
+    let kept: buf<std.json.Value> = std.buf.new()
+    for i in 0..items.len() { kept.push(keep_one(items[i], card_dir, pictures_dir)?) }
+    std.json.Value.List { items: kept }
+}
+
+priv fn keep_one(item: std.json.Value, card_dir: str, pictures_dir: str) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Random }
+    fails { Refusal }
+{
+    let .Object { keys, values } = item else { return item.clone() }
+    let kept = std.json.object()
+    for i in 0..keys.len() {
+        if keys[i] == "image" && values[i] is .Str { value: image } {
+            kept.push("image", .Str { value: keep_picture(image, card_dir, pictures_dir)? })
+        } else {
+            kept.push(keys[i], values[i])
+        }
+    }
+    std.json.ObjectBuilder.finish(move kept)
+}
+
+/// The address of the copy.
+priv fn keep_picture(image: str, card_dir: str, pictures_dir: str) -> str needs { std.sys.Fs, std.sys.Random } fails { Refusal } {
+    if picture_type(image) is .None {
+        fail bad_request("$image is no picture the page can show: use PNG, JPEG, WebP or GIF")
+    }
+    let from = std.path.anchor_in(std.path.host_flavor(), card_dir, image)
+    let name = "${short_id()?}.${picture_ending(image)}"
+    try {
+        std.sys.Fs.make_dir_all(pictures_dir)?
+        let _ = std.sys.Fs.copy_file(std.sys.Fs.resolve(from)?, "$pictures_dir/$name")?
+    } catch {
+        std.sys.IoError { kind, .. } => { fail broken("could not copy $from: ${kind.message()}") }
+    }
+    "/pictures/$name"
+}
+
+/// A kept picture's bytes. A name that is not one of ours is None too.
+pub fn read_picture(pictures_dir: str, name: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    for i in 0..name.len() {
+        let byte = name.byte(i)
+        if !std.text.is_ascii_alnum(byte) && byte != 46u8 { return .None }
+    }
+    if picture_type(name) is .None { return .None }
+    try { .Some(std.sys.Fs.read("$pictures_dir/$name")?) } catch { std.sys.IoError { .. } => .None }
+}

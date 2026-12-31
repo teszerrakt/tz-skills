@@ -1,0 +1,109 @@
+// The toast queue. One toast at a time, since they share one corner of the screen:
+// event toasts first, in order, then the oldest open question that is not snoozed.
+namespace ship_ui
+
+/// How long a question stays off the screen after its toast closes unanswered.
+priv const SNOOZE_CLOSED: u64 = 300_000_000_000
+priv const SNOOZE_TIMEOUT: u64 = 60_000_000_000
+priv const NOTHING_SNOOZED: u64 = 3_600_000_000_000
+
+priv enum Next {
+    Event(Toast),
+    Question { id: str, toast: Toast },
+    Nothing,
+}
+
+/// Shows toasts for as long as the server runs. Every save wakes it.
+pub fn run_toasts(app: App, backend: Backend) needs { System } {
+    let snoozed: Map<str, u64> = Map.new()
+    loop {
+        let next = app.with_store({ mut store => next_toast(mut store, snoozed, std.sys.Clock.now()) })
+        match next {
+            .Event(toast) => show_event(app, backend, toast),
+            .Question { id, toast } => {
+                if show_question(app, backend, id, toast) is .Some(snooze) { snoozed.insert(id, std.sys.Clock.now() + snooze) }
+            }
+            .Nothing => {
+                let at = std.sys.Clock.now()
+                let wait = NOTHING_SNOOZED
+                for until in snoozed.values() {
+                    if until > at { wait = std.num.min(wait, until - at) }
+                }
+                if app.toasts_wanted.recv_timeout(wait) is .Err(.Closed) { return }
+            }
+        }
+    }
+}
+
+priv fn next_toast(mut store: Store, snoozed: Map<str, u64>, at: u64) -> Next needs { std.sys.Clock } {
+    if !store.state.toasts {
+        // Toasts are switched off for this run: what happened meanwhile is on the page.
+        store.toast_events.clear()
+        return .Nothing
+    }
+    if store.toast_events.try_remove(0) is .Some(toast) { return .Event(toast.clone()) }
+    match next_question(store.state, snoozed, at) { .Some((id, toast)) => .Question { id, toast }, .None => .Nothing }
+}
+
+priv fn show_event(app: App, backend: Backend, toast: Toast) needs { System } {
+    let (.Look { shows: event } | .Stop { shows: event } | .Good { shows: event }) = toast else { return }
+    let answered = show(app, backend, toast, { mut store => !store.state.toasts })
+    if answered == .Open { open_url("${app.config.origin()}/#t-${event.tag}") }
+}
+
+/// How long to leave the question alone, when it was not answered.
+priv fn show_question(app: App, backend: Backend, id: str, toast: Toast) -> Option<u64> needs { System } {
+    let answered = show(app, backend, toast, { mut store =>
+        !store.state.toasts || store.state.questions.find_index({ q => q.id == id && q.is_for_user() }) is .None
+    })
+    match answered {
+        .Choice { choice, note } => {
+            // Refused when the page answered it in the same moment, which settles it as well.
+            app.with_store({ mut store =>
+                let _ = answer_question(mut store.state, id, choice, note, .Toast)?
+                store.save()?
+            }) catch { Refusal { .. } => {} }
+            app.tell()
+            .None
+        }
+        .Open => {
+            open_url("${app.config.origin()}/#$id")
+            .Some(SNOOZE_CLOSED)
+        }
+        .Later => .Some(SNOOZE_CLOSED),
+        .Timeout => .Some(SNOOZE_TIMEOUT),
+    }
+}
+
+priv fn show(app: App, backend: Backend, toast: Toast, settled: |mut Store| -> bool) -> Answered needs { System } {
+    let theme = app.with_store({ mut store => store.state.theme })
+    backend.show(toast, theme, app.config.data_dir, { => app.with_store(settled) }) catch {
+        Refusal { message, .. } => {
+            std.sys.Stdio.eprintln(message)
+            .Timeout
+        }
+    }
+}
+
+priv fn next_question(state: State, snoozed: Map<str, u64>, at: u64) -> Option<(str, Toast)> needs { std.sys.Clock } {
+    if !state.toasts { return .None }
+    let waiting = state.questions.filter({ q => q.is_for_user() })
+    let found = waiting.find_index({ q => (snoozed.lookup(q.id) ?? 0) <= at })?
+    let question = waiting[found].clone()
+    let tag = if question.ticket == ORCHESTRATOR_TICKET { "Orchestrator" } else { question.ticket.clone() }
+    let (standing, time) = ("waiting for you", clock(question.asked_at))
+    let title = question.question.clone()
+    if !question.sources.is_empty() {
+        // The sources do not fit on a toast, and picking without them is guessing.
+        let event = EventToast { tag, state: standing, time, title, body: plain(question.why), action: "Open the card" }
+        return .Some((question.id.clone(), .Look { shows: event }))
+    }
+    let options: Vec<Choice> = [Choice { label: option.label.clone(), detail: plain(option.detail), exhibit: Exhibit {} } for option in question.options]
+    let toast = QuestionToast {
+        tag, state: standing, time, title, options,
+        recommended: question.recommended,
+        because: plain(question.because),
+        more: waiting.len() - 1,
+    }
+    .Some((question.id.clone(), .Question { shows: toast }))
+}

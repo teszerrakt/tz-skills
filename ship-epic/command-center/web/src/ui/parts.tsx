@@ -1,10 +1,22 @@
+import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { Status, Tone } from "../model/status";
-import { Icon } from "./icons";
-import type { IconName } from "./icons";
-import { empty, emptyTitle, label, status, summary, withIcon } from "./looks.css";
+import { CalmSea } from "./boat";
+import { Icon, Mark } from "./icons";
+import type { MarkName } from "./icons";
+import {
+  empty,
+  emptyText,
+  emptyTitle,
+  section,
+  sectionCount,
+  sectionTitle,
+  small,
+} from "./looks.css";
+import { link, status, withIcon } from "./states.css";
 
-const TONE_ICON: Record<Tone, IconName> = {
+/** The mark each tone goes with, wherever it is drawn */
+export const TONE_MARK: Record<Tone, MarkName> = {
   ok: "check",
   run: "pulse",
   you: "ask",
@@ -12,26 +24,26 @@ const TONE_ICON: Record<Tone, IconName> = {
   bad: "alert",
 };
 
-/** A state in words, with its tone's icon and colour */
-export function StatusText(props: { status: Status; icon?: IconName }): JSX.Element {
+/** A state in words, with its tone's mark and colour */
+export function StatusText(props: { status: Status; icon?: MarkName }): JSX.Element {
   return (
     <span class={status[props.status.tone]}>
-      <Icon name={props.icon ?? TONE_ICON[props.status.tone]} />
-      {props.status.word}
+      <Mark name={props.icon ?? props.status.mark ?? TONE_MARK[props.status.tone]} />
+      <span>{props.status.word}</span>
     </span>
   );
 }
 
-/** The small heading over a group */
-export function Label(props: {
-  icon: IconName;
-  children: JSX.Element;
-  class?: string;
-}): JSX.Element {
+/** The heading of one part of a tab: how many it holds, and what to do with them */
+export function Section(props: { title: string; count: number; hint?: string }): JSX.Element {
   return (
-    <div class={[label, props.class]}>
-      <Icon name={props.icon} size="label" />
-      {props.children}
+    <div class={section}>
+      <h2 class={sectionTitle}>
+        {props.title} <span class={sectionCount}>{props.count}</span>
+      </h2>
+      <Show when={props.hint}>
+        <div class={small}>{props.hint}</div>
+      </Show>
     </div>
   );
 }
@@ -40,8 +52,9 @@ export function Label(props: {
 export function Empty(props: { title: string; children: JSX.Element }): JSX.Element {
   return (
     <div class={empty}>
+      <CalmSea />
       <b class={emptyTitle}>{props.title}</b>
-      <span class={summary}>{props.children}</span>
+      <span class={emptyText}>{props.children}</span>
     </div>
   );
 }
@@ -49,12 +62,12 @@ export function Empty(props: { title: string; children: JSX.Element }): JSX.Elem
 /** A link that opens beside the page */
 export function OutLink(props: {
   href: string;
-  icon?: IconName;
+  icon: "link" | "pr";
   children: JSX.Element;
 }): JSX.Element {
   return (
-    <a class={withIcon} href={props.href} target="_blank" rel="noopener">
-      {props.icon === undefined ? null : <Icon name={props.icon} size="small" />}
+    <a class={[withIcon, link]} href={props.href} target="_blank" rel="noopener">
+      <Icon name={props.icon} size="small" />
       {props.children}
     </a>
   );

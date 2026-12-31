@@ -1,0 +1,172 @@
+// What the orchestrator must act on now. Each item has a stable key, so `ship-ui watch` prints it once.
+// A finished worker whose PR later gets review threads, red CI or a conflict does not wake by itself.
+namespace ship_ui
+
+@derive(std.Json, std.Eq)
+pub struct Item {
+    pub key: str,
+    pub line: str,
+}
+
+/// One worker, with what GitHub says about its PR.
+priv struct Look {
+    state: view State,
+    ticket: view str,
+    worker: view Worker,
+    pr: Option<view PullRequest>,
+    at: i64,
+}
+
+pub fn attention(state: State, quiet_after: i64, at: i64) -> Vec<Item> {
+    let items: Vec<Item> = []
+    for question in state.questions {
+        if !question.is_open() { continue }
+        items.push(Item {
+            key: "q:${question.id}",
+            line: "question ${question.id} from ${question.ticket}: ${question.question}",
+        })
+    }
+    for question in state.questions {
+        if !question.is_open() { continue }
+        if question.passed is .Some(passed) {
+            items.push(Item {
+                key: "passed:${question.id}",
+                line: "passed ${question.id}: ${question.ticket} waits for the ${passed.to}; the rest of the run goes on",
+            })
+        }
+    }
+    for ticket in state.workers.keys_view() {
+        let .Some(worker) = state.workers.get_view(ticket) else { continue }
+        let look = Look { state, ticket, worker, pr: state.prs.get_view(ticket), at }
+        look.finished_but_needed(mut items)
+        look.review_settled(mut items)
+        look.next_in_line(mut items)
+        look.fixes_asked(mut items)
+        look.stopped(mut items)
+        look.quiet(mut items, quiet_after)
+    }
+    items
+}
+
+/// What GitHub says about the ticket's PR while it is open.
+priv fn Look.open_checks(look: Look) -> Option<(u64, Checks)> {
+    let pr = look.pr?
+    if pr.state != .Open { return .None }
+    match pr.checks { .Some(checks) => .Some((pr.number, checks.clone())), .None => .None }
+}
+
+/// The state of the PR that has to merge before this one, with the ticket and the time it merged.
+priv fn Look.ahead(look: Look) -> Option<(str, PrState, str)> {
+    let after = look.state.ahead_of(look.ticket)
+    let pr = look.state.prs.get_view(after)?
+    .Some((after, pr.state, pr.merged_at.clone()))
+}
+
+/// A finished worker's PR that needs it back: open threads, red CI, or a conflict.
+priv fn Look.finished_but_needed(look: Look, mut items: Vec<Item>) {
+    if !(look.worker.stopped is .Some(.Done)) { return }
+    let .Some((number, checks)) = look.open_checks() else { return }
+    let ticket = look.ticket
+    if checks.threads > 0 {
+        items.push(Item {
+            key: "threads:$ticket:${checks.threads}",
+            line: "resume $ticket: ${checks.threads} review ${threads_word(checks.threads)} open on #$number",
+        })
+    }
+    if checks.ci == .Failing {
+        items.push(Item {
+            key: "ci:$ticket:${std.text.join(checks.failing, ",")}",
+            line: "resume $ticket: CI failing on #$number (${std.text.join(checks.failing, ", ")})",
+        })
+    }
+    // A PR whose predecessor is still open re-conflicts at that merge, so syncing it now is paid for twice.
+    let ahead_still_open = look.ahead() is .Some((_, .Open, _))
+    if checks.conflict is .Some(true) && !ahead_still_open {
+        let target = match look.state.run { .Some(run) => run.target.clone(), .None => "" }
+        items.push(Item {
+            key: "conflict:$ticket:${checks.head}",
+            line: "resume $ticket: #$number conflicts with ${if target.is_empty() { "its base branch" } else { target }}",
+        })
+    }
+}
+
+/// A worker that handed its review wait to the command center, once the bot has finished and CI has stopped running.
+priv fn Look.review_settled(look: Look, mut items: Vec<Item>) {
+    if !(look.worker.stopped is .Some(.Review)) { return }
+    let .Some((number, checks)) = look.open_checks() else { return }
+    if checks.ci == .Running { return }
+    let bot = match checks.bot {
+        .Waiting => return,
+        .None => {
+            // CI can finish before the bot posts its check at all, which reads as no bot.
+            if since(look.worker.at, look.at) is .Some(ago) && ago < NO_BOT_AFTER { return }
+            "no review bot"
+        }
+        .Reviewed => "review bot finished",
+        .Limited => "review bot rate limited",
+        .Skipped => "review bot skipped it",
+    }
+    let threads = if checks.threads == 0 { "" } else { ", ${checks.threads} ${threads_word(checks.threads)} open" }
+    items.push(Item {
+        key: "review:${look.ticket}:${look.worker.at}",
+        line: "resume ${look.ticket}: $bot on #$number, CI ${word(checks.ci)}$threads",
+    })
+}
+
+/// A draft held for the orchestrator: a `held` line on each stop, and one `next` line once the ticket ahead has merged.
+priv fn Look.next_in_line(look: Look, mut items: Vec<Item>) {
+    if !(look.worker.stopped is .Some(.HeldDraft)) { return }
+    let .Some(pr) = look.pr else { return }
+    if pr.state != .Open || !pr.draft { return }
+    items.push(Item {
+        key: "held:${look.ticket}:${look.worker.at}",
+        line: "held ${look.ticket}: #${pr.number} is a draft; review it, or mark it ready when its turn comes",
+    })
+    if look.ahead() is .Some((after, .Merged, merged_at)) {
+        items.push(Item {
+            // Keyed on the merge, so a session stopping again after its bring-over does not ask for a second one.
+            key: "next:${look.ticket}:$after:$merged_at",
+            line: "next ${look.ticket}: $after merged; bring #${pr.number} over, review it, then mark it ready",
+        })
+    }
+}
+
+priv fn Look.fixes_asked(look: Look, mut items: Vec<Item>) {
+    for finding in look.state.findings {
+        if finding.ticket != look.ticket || finding.outcome is .Fixed | .Accepted | .Withdrawn { continue }
+        let .Some(asked) = finding.fix_asked else { continue }
+        let note = finding.fix_note.clone() ?? ""
+        items.push(Item {
+            key: "fix:${look.ticket}:${finding.id}:$asked",
+            line: "resume ${look.ticket}: the user asked to fix ${finding.id}: ${finding.claim}${if note.is_empty() { "" } else { " (note: $note)" }}",
+        })
+    }
+}
+
+priv fn Look.doing(look: Look) -> str {
+    if look.worker.doing.is_empty() { "no detail" } else { look.worker.doing.clone() }
+}
+
+priv fn Look.stopped(look: Look, mut items: Vec<Item>) {
+    let .Some(reason) = look.worker.stopped else { return }
+    if reason is .Done | .Question | .Review | .HeldDraft { return }
+    items.push(Item {
+        key: "stopped:${look.ticket}:${word(reason)}:${look.worker.at}",
+        line: "${look.ticket} stopped: ${word(reason)} (${look.doing()})",
+    })
+}
+
+/// Never a `resume` line: the session may be mid-step, and resuming a live session starts a copy of it.
+priv fn Look.quiet(look: Look, mut items: Vec<Item>, quiet_after: i64) {
+    let .Some(silent) = since(look.worker.at, look.at) else { return }
+    let merged = match look.pr { .Some(pr) => pr.state == .Merged, .None => false }
+    if silent <= quiet_after || look.worker.stopped is .Some(_) || merged { return }
+    let minutes = (silent / SECOND + 30) / 60
+    let step = if look.worker.step.is_empty() { "?" } else { look.worker.step }
+    items.push(Item {
+        key: "quiet:${look.ticket}:${look.worker.at}",
+        line: "quiet ${look.ticket}: no update for $minutes min at step $step (${look.doing()})",
+    })
+}
+
+priv fn threads_word(count: u64) -> str { if count == 1 { "thread" } else { "threads" } }

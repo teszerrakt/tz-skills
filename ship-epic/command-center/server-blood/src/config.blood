@@ -1,0 +1,53 @@
+namespace ship_ui
+
+priv const DEFAULT_PORT: u16 = 4777
+/// The pilot's longest healthy silence was 27 minutes; its hidden stalls ran 29 and up.
+priv const DEFAULT_QUIET_MINUTES: u64 = 30
+
+pub const SECOND: i64 = 1_000_000_000
+pub const MINUTE: i64 = 60_000_000_000
+
+/// How long one `ask` request waits before telling the CLI to ask again.
+pub const ANSWER_WAIT: i64 = 25_000_000_000
+/// /tz-skills:ship step 12 reads a missing bot check as "no bot" only ten minutes after `gh pr ready`.
+pub const NO_BOT_AFTER: i64 = 600_000_000_000
+pub const PR_REFRESH: i64 = 120_000_000_000
+pub const SESSION_REFRESH: i64 = 60_000_000_000
+
+/// What the environment says: the same variables for the server and for the commands that call it.
+pub struct Config {
+    pub port: u16,
+    pub data_dir: str,
+    pub toasts_silenced: bool,
+    pub quiet_after: i64,
+}
+
+pub fn Config.from_env() -> Config needs { std.sys.Env } {
+    let minutes = std.num.parse_u64(env_or("SHIP_UI_QUIET_MIN", "")) ?? DEFAULT_QUIET_MINUTES
+    Config {
+        port: std.num.parse_u16(env_or("SHIP_UI_PORT", "")) ?? DEFAULT_PORT,
+        data_dir: env_or("SHIP_UI_DATA", "${home()}/.claude/orchestrate/ui"),
+        toasts_silenced: !env_or("SHIP_UI_NO_PING", "").is_empty(),
+        quiet_after: std.num.min(minutes, 1_000_000).to_i64() * MINUTE,
+    }
+}
+
+pub fn Config.origin(c: Config) -> str { "http://127.0.0.1:${c.port}" }
+
+pub fn Config.state_file(c: Config) -> str { "${c.data_dir}/state.json" }
+
+pub fn Config.runs_dir(c: Config) -> str { "${c.data_dir}/runs" }
+
+pub fn Config.pictures_dir(c: Config) -> str { "${c.data_dir}/pictures" }
+
+/// Extra origins allowed to post, one per line, such as a `tailscale serve` address.
+pub fn Config.origins_file(c: Config) -> str { "${c.data_dir}/origins" }
+
+pub fn home() -> str needs { std.sys.Env } {
+    env_or("HOME", env_or("USERPROFILE", ""))
+}
+
+/// An environment variable, where an empty one reads as not set.
+pub fn env_or(name: str, otherwise: str) -> str needs { std.sys.Env } {
+    std.sys.Env.var_non_empty(name) ?? otherwise.clone()
+}

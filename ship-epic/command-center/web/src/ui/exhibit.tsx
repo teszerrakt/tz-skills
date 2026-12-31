@@ -1,7 +1,18 @@
 import { For, Match, Switch } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { Exhibit } from "../wire";
-import { added, block, cell, head, picture, quote, removed, scroll, table } from "./exhibit.css";
+import {
+  added,
+  block,
+  cell,
+  head,
+  paper,
+  picture,
+  quote,
+  removed,
+  scroll,
+  table,
+} from "./exhibit.css";
 import { Mock } from "./mock";
 import { Words } from "./words";
 
@@ -23,7 +34,7 @@ function Diff(props: { text: string }): JSX.Element {
 }
 
 /** Rows, the first one the header */
-export function Table(props: { rows: string[][] }): JSX.Element {
+function Table(props: { rows: string[][] }): JSX.Element {
   return (
     <div class={scroll}>
       <table class={table}>
@@ -61,7 +72,7 @@ export function Table(props: { rows: string[][] }): JSX.Element {
 /** A picture opens at its full size: a crop beside two others is small */
 function Picture(props: { address: string; alt: string }): JSX.Element {
   return (
-    <a href={props.address} target="_blank" rel="noopener">
+    <a class={paper} href={props.address} target="_blank" rel="noopener">
       <img class={picture} src={props.address} alt={props.alt} />
     </a>
   );

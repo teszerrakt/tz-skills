@@ -7,7 +7,7 @@ use std::{env, fs};
 
 use anyhow::Context;
 
-use super::assets::QML_CARD;
+use super::assets::{QML_CARD, card_on_disk};
 use super::process::{find_program, quiet};
 use super::toast::{Toast, asked_to_close};
 
@@ -38,11 +38,13 @@ pub async fn show(spec: &Path, data_dir: &Path) -> anyhow::Result<()> {
     let runtime = qml_runtime().context("no QML runtime: install qt6-declarative")?;
 
     let mut card = quiet(runtime)
-        .arg(QML_CARD.on_disk(data_dir)?)
+        .arg(card_on_disk(&QML_CARD, data_dir)?)
         .args(["--", &spec])
         // Makes the card a layer-shell surface, which is what lets it sit in the screen corner.
         .env("QT_QPA_PLATFORM", "wayland")
         .env("QT_WAYLAND_SHELL_INTEGRATION", "layer-shell")
+        // Qt learns whether the desktop is light or dark from the portal, and asks it only with this theme.
+        .env("QT_QPA_PLATFORMTHEME", "xdgdesktopportal")
         // Without a terminal on stderr, Qt logs to the journal instead, and the answer never gets here.
         .env("QT_FORCE_STDERR_LOGGING", "1")
         .stdout(Stdio::null())

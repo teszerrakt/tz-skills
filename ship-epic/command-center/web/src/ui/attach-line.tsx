@@ -1,10 +1,12 @@
 import { createSignal } from "solid-js";
 import { Button } from "@ui-sdk/solid/button";
 import type { JSX } from "@solidjs/web";
-import { joined } from "../model/status";
 import type { Session } from "../wire";
+import { command as commandLook, copy as copyLook, line } from "./attach-line.css";
 import { Icon } from "./icons";
-import { btnInline, mono, withIcon } from "./looks.css";
+import { btnInline } from "./controls.css";
+import { mono } from "./looks.css";
+import { withIcon } from "./states.css";
 
 /** The command that attaches to a session, with a button to copy it */
 export function AttachLine(props: { session: Session }): JSX.Element {
@@ -28,10 +30,10 @@ export function AttachLine(props: { session: Session }): JSX.Element {
     return `session ${sessionId === "" ? id : sessionId}${place}`;
   };
   return (
-    <div class={[mono, withIcon]} title={title()}>
-      <Icon name="link" size="small" />
-      {joined([command(), props.session.status === "gone" && "session ended"])}
-      <Button class={btnInline} onClick={copy}>
+    <div class={[mono, withIcon, line]} title={title()}>
+      <Icon name="terminal" size="small" />
+      <span class={commandLook}>{command()}</span>
+      <Button class={[btnInline, copyLook]} onClick={copy}>
         {copied()}
       </Button>
     </div>

@@ -1,18 +1,21 @@
 import { style } from "@vanilla-extract/css";
-import { vars } from "./theme.css";
 
+const SIDE = 16;
+
+export const sources = style({ display: "flex", flexDirection: "column", gap: 10 });
 export const grid = style({
   display: "grid",
   gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))",
-  gap: 14,
+  gap: 12,
 });
-export const source = style({
+export const sourceHead = style({
   display: "flex",
-  flexDirection: "column",
-  gap: 6,
-  minWidth: 0,
-  margin: 0,
-  fontSize: 13,
+  alignItems: "baseline",
+  justifyContent: "space-between",
+  gap: 12,
+  padding: `11px ${SIDE}px 10px`,
+  fontSize: 14.5,
+  overflowWrap: "anywhere",
 });
+export const sourceNote = style({ margin: "-8px 0 0", padding: `0 ${SIDE}px 10px` });
 export const wide = style({ gridColumn: "1 / -1" });
-export const note = style({ color: vars.dim });

@@ -1,0 +1,40 @@
+namespace ship_ui
+
+priv const PROGRAM_TIMEOUT: u64 = 20_000_000_000
+
+/// Where PATH finds a program. On Windows an npm-installed one is a .cmd file.
+pub fn find_program(name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    std.sys.which(name, .AllowScripts)
+}
+
+/// This process's environment with these variables set over it, as a command takes it.
+pub fn environment_with(added: Vec<(str, str)>) -> Vec<str> needs { std.sys.Env } {
+    let all = [
+        "$name=$value" for (name, value) in std.sys.Env.vars() if added.find_index({ pair => pair.0 == name }) is .None
+    ]
+    for (name, value) in added { all.push("$name=$value") }
+    all
+}
+
+/// A program's stdout, or None when it fails or runs too long.
+pub fn output_of(program: str, arguments: Vec<str>, added_env: Vec<(str, str)>) -> Option<str>
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process }
+{
+    let command = std.sys.command(find_program(program)?)
+    command.args = arguments.clone()
+    command.stderr = .Null
+    command.timeout_ns = PROGRAM_TIMEOUT
+    if !added_env.is_empty() { command.env = .Some(environment_with(added_env)) }
+    let output = try { std.sys.Process.run_status(command)? } catch { std.sys.IoError { .. } => { return .None } }
+    if output.status is .Code(0) { .Some(output.stdout) } else { .None }
+}
+
+/// Starts a program that outlives this one, and ignores it from then on.
+pub fn launch_detached(command: std.sys.Command) needs { std.sys.Process } fails { std.sys.IoError } {
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
+    let child = std.sys.spawn_io(command, options)?
+    match std.sys.IoChild.detach(move child) {
+        .Ok(_) => {}
+        .Err(std.sys.IoDetachError { child: left, error }) => { left.abort(); fail error }
+    }
+}

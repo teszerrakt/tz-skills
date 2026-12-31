@@ -12,9 +12,9 @@
     "evals": "bun scripts/evals.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p figma-map/scripts/figma",
     "test": "bun test",
-    "lint": "oxlint ship-epic/command-center/*.ts ship-epic/scripts scripts figma-map/scripts plugins/t3-question-marker",
-    "format": "oxfmt 'ship-epic/command-center/*.ts' 'ship-epic/scripts/**/*.ts' 'scripts/**/*.ts' 'figma-map/scripts/**/*.ts' 'plugins/t3-question-marker/**/*.ts'",
-    "format:check": "oxfmt --check 'ship-epic/command-center/*.ts' 'ship-epic/scripts/**/*.ts' 'scripts/**/*.ts' 'figma-map/scripts/**/*.ts' 'plugins/t3-question-marker/**/*.ts'"
+    "lint": "oxlint ship-epic/command-center/*.ts ship-epic/command-center/server-blood/*.ts ship-epic/command-center/web-blood/*.ts ship-epic/scripts scripts figma-map/scripts plugins/t3-question-marker",
+    "format": "oxfmt 'ship-epic/command-center/*.ts' 'ship-epic/command-center/server-blood/*.ts' 'ship-epic/command-center/web-blood/*.ts' 'ship-epic/scripts/**/*.ts' 'scripts/**/*.ts' 'figma-map/scripts/**/*.ts' 'plugins/t3-question-marker/**/*.ts'",
+    "format:check": "oxfmt --check 'ship-epic/command-center/*.ts' 'ship-epic/command-center/server-blood/*.ts' 'ship-epic/command-center/web-blood/*.ts' 'ship-epic/scripts/**/*.ts' 'scripts/**/*.ts' 'figma-map/scripts/**/*.ts' 'plugins/t3-question-marker/**/*.ts'"
   },
   "engines": {
     "bun": ">=1.0.0"

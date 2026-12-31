@@ -1,0 +1,39 @@
+namespace ship_ui
+
+/// One toast, as the spec file tells the program that shows it: the kind and the fields, side by side.
+@derive(std.Json, std.Eq)
+@std.Json(tag: "kind", rename_all: "lowercase")
+pub enum Toast {
+    Question { @std.Json(flatten) shows: QuestionToast },
+    /// A question to answer on its card, where its sources are.
+    Look { @std.Json(flatten) shows: EventToast },
+    /// Something stopped and needs the user.
+    Stop { @std.Json(flatten) shows: EventToast },
+    /// Good news, which passes by itself.
+    Good { @std.Json(flatten) shows: EventToast },
+}
+
+@derive(std.Json, std.Eq)
+pub struct QuestionToast {
+    pub tag: str,
+    pub state: str,
+    pub time: str,
+    pub title: str,
+    pub options: Vec<Choice>,
+    /// Index into options, or -1 for none.
+    pub recommended: i64,
+    pub because: str,
+    /// How many other questions wait behind this one.
+    pub more: u64,
+}
+
+@derive(std.Json, std.Eq)
+pub struct EventToast {
+    pub tag: str,
+    pub state: str,
+    pub time: str,
+    pub title: str,
+    pub body: str,
+    /// The label on the button that opens the page.
+    pub action: str,
+}

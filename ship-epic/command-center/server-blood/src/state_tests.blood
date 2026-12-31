@@ -1,0 +1,20 @@
+namespace ship_ui
+
+test "an older file's running worker has an empty stopped" {
+    let state: State = read_saved("{\"workers\": {\"T-1\": {\"ticket\": \"T-1\", \"stopped\": \"\"}}, \"extra\": 1}")?
+    assert (state.workers.get("T-1")?).stopped is .None
+    assert state.toasts
+}
+
+test "a saved theme is read back, and anything else reads as system" {
+    assert (read_saved<State>(r#"{"theme": "dark"}"#)?).theme == .Dark
+    for saved in ["{}", r#"{"theme": "sepia"}"#, r#"{"theme": null}"#, r#"{"theme": 5, "toasts": true}"#] {
+        assert (read_saved<State>(saved)?).theme == .System
+    }
+}
+
+test "a state with nothing in it is written whole" {
+    let empty = "{\"run\":null,\"questions\":[],\"workers\":{},\"decisions\":[],\"followUps\":[],\"events\":{},\"outbox\":{},\"prs\":{},\"findings\":[],\"reviews\":[],\"sessions\":{},\"toasts\":true,\"theme\":\"system\",\"profiles\":[]}"
+    std.test.assert_eq("state", std.json.encode(State {}), empty)
+    std.test.assert_eq("word", word(StopReason.HeldDraft), "held-draft")
+}

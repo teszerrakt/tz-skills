@@ -197,6 +197,9 @@ export interface Session {
   profile: string;
 }
 
+/** Light, dark, or whichever the device is in */
+export type Theme = "system" | "light" | "dark";
+
 export interface State {
   run: Run | null;
   questions: Question[];
@@ -209,6 +212,7 @@ export interface State {
   reviews: Review[];
   sessions: Partial<Record<string, Session>>;
   toasts: boolean;
+  theme: Theme;
   profiles: string[];
 }
 
@@ -225,6 +229,7 @@ export const EMPTY_STATE: State = {
   reviews: [],
   sessions: {},
   toasts: true,
+  theme: "system",
   profiles: [],
 };
 

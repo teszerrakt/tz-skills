@@ -1,0 +1,94 @@
+namespace page
+
+/// What a finished ticket says about its PR.
+fn word_with(checks: Checks) -> str {
+    let s = finished_run()
+    s.prs.insert("A", open_pr(checks))
+    tickets(s)[0].status.word.clone()
+}
+
+test "a finished ticket says what its PR waits for" {
+    std.test.assert_eq("green", word_with(green()), "ready to merge")
+    std.test.assert_eq("failing", word_with(Checks { ci: .Failing, ..green() }), "CI is failing")
+    std.test.assert_eq("running", word_with(Checks { ci: .Running, ..green() }), "CI is running")
+    std.test.assert_eq("conflict first", word_with(Checks { ci: .Failing, conflict: .Some(true), ..green() }), "conflicts with main")
+    std.test.assert_eq("one thread", word_with(Checks { threads: 1, ..green() }), "1 review thread open")
+    std.test.assert_eq("two threads", word_with(Checks { threads: 2, ..green() }), "2 review threads open")
+    std.test.assert_eq("limited", word_with(Checks { bot: .Limited, ..green() }), "waiting on CodeRabbit, rate limited")
+    std.test.assert_eq("no bot", word_with(Checks { bot: .None, ..green() }), "ready, no review bot")
+}
+
+test "a draft comes before its checks" {
+    let s = finished_run()
+    s.prs.insert("A", PullRequest { draft: true, ..open_pr(Checks { ci: .Failing, ..green() }) })
+    std.test.assert_eq("word", tickets(s)[0].status.word, "still a draft")
+}
+
+test "a finding left open needs the user" {
+    let s = finished_run()
+    s.prs.insert("A", open_pr(green()))
+    s.findings.push(Finding { outcome: .Held, ..finding("F1") })
+    std.test.assert_eq("word", tickets(s)[0].status.word, "1 open, needs you")
+}
+
+test "a clean backup review stands in for a rate-limited bot" {
+    let s = finished_run()
+    s.prs.insert("A", open_pr(Checks { bot: .Limited, ..green() }))
+    s.events.insert("A", [done_event()])
+    s.reviews.push(Review { ticket: "A", by: "fallback review", verdict: "PASS", at: LATER })
+    std.test.assert_eq("word", tickets(s)[0].status.word, "ready · backup-reviewed")
+}
+
+test "GitHub's merge wins over what the worker last said" {
+    let s = run_of([planned("A")])
+    s.workers.insert("A", Worker { ticket: "A", step: "3/12" })
+    s.prs.insert("A", PullRequest { state: .Merged, ..open_pr(green()) })
+    std.test.assert_eq("word", tickets(s)[0].status.word, "merged")
+}
+
+test "a ticket waits for the PR it is stacked on" {
+    let s = run_of([planned("A"), planned("B", "A")])
+    s.workers.insert("B", finished("B"))
+    s.prs.insert("A", open_pr(green()))
+    s.prs.insert("B", open_pr(green()))
+    std.test.assert_eq("word", tickets(s)[1].status.word, "merge #7 first")
+}
+
+test "a worker without a plan still gets a row" {
+    let s = run_of([planned("A")])
+    s.workers.insert("B", Worker { ticket: "B" })
+    std.test.assert_eq("rows", ["${t.id} ${t.group}" for t in tickets(s)], ["A 1", "B 0"])
+}
+
+test "steps are green behind, coloured at the current one and empty ahead" {
+    let s = run_of([planned("A")])
+    s.workers.insert("A", Worker { ticket: "A", step: "2/4" })
+    let ticket = tickets(s)[0].clone()
+    std.test.assert_eq("tones", [word(tone) for tone in ticket.step_tones()], ["ok", "run", "none", "none"])
+    std.test.assert_eq("text", ticket.step_text(), "step 2 of 4")
+}
+
+test "only a review after the first finish counts as the late one" {
+    let s = finished_run()
+    s.events.insert("A", [done_event()])
+    s.reviews.push(Review { ticket: "A", by: "bugs", verdict: "BLOCK", at: EARLIER })
+    assert tickets(s)[0].review is .None
+    s.reviews[0].at = LATER.clone()
+    assert (match tickets(s)[0].review { .Some(late) => late.tone is .Bad, .None => false })
+}
+
+test "the merge order puts a PR after the one it waits for, whatever the group says" {
+    let s = run_of([planned("B", "A"), planned("A", "", 2), planned("C", "", 3)])
+    s.prs.insert("A", open_pr(green()))
+    s.prs.insert("B", open_pr(green()))
+    let order = merge_order(tickets(s))
+    std.test.assert_eq("next", [t.id.clone() for t in order.next], ["A", "B"])
+    std.test.assert_eq("without a PR", [t.id.clone() for t in order.without_pr], ["C"])
+}
+
+test "the merge order ends when two tickets wait for each other" {
+    let s = run_of([planned("A", "B"), planned("B", "A")])
+    s.prs.insert("A", open_pr(green()))
+    s.prs.insert("B", open_pr(green()))
+    std.test.assert_eq("both", merge_order(tickets(s)).next.len(), 2)
+}

@@ -4,13 +4,9 @@ import type { Tone } from "../model/status";
 import { bar, review, segmentTone } from "./segments.css";
 
 /** A row of coloured segments. The words beside it say the same, so screen readers skip it */
-export function Segments(props: {
-  tones: (Tone | "none")[];
-  review?: Tone;
-  tall?: boolean;
-}): JSX.Element {
+export function Segments(props: { tones: (Tone | "none")[]; review?: Tone }): JSX.Element {
   return (
-    <div class={bar} data-tall={props.tall === true ? "" : undefined} aria-hidden="true">
+    <div class={bar} aria-hidden="true">
       <For each={props.tones} keyed={false}>
         {(tone) => <div class={segmentTone[tone()]} />}
       </For>

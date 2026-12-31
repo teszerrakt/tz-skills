@@ -1,0 +1,10 @@
+namespace ship_ui
+
+test "a time keeps its milliseconds" {
+    let at = std.time.parse_rfc3339("2026-10-27T01:31:00.040Z")?
+    std.test.assert_eq("iso", iso(at.ns), "2026-10-27T01:31:00.040Z")
+}
+
+test "a missing time has no age" {
+    assert since("", 0) is .None
+}

@@ -106,7 +106,8 @@ impl Queue {
 
     /// Puts one toast up and waits for its answer. It comes down by itself once the state says it is settled.
     async fn show(&self, toast: &Toast, settled: impl Fn(&State) -> bool) -> Answered {
-        match self.backend.show(toast, &self.data_dir) {
+        let theme = self.store.read().theme;
+        match self.backend.show(toast, theme, &self.data_dir) {
             Ok(shown) => shown.answer(until(&self.store, self.store.subscribe(), settled)).await,
             Err(error) => {
                 eprintln!("could not show a toast: {error:#}");
@@ -130,7 +131,7 @@ fn next_question(state: &State, snoozed: &HashMap<String, Instant>) -> Option<(Q
     }
     let now = Instant::now();
     let question = state.questions_for_user().find(|question| snoozed.get(&question.id).is_none_or(|until| *until <= now))?;
-    let tag = if question.ticket == ORCHESTRATOR_TICKET { "ORCHESTRATOR" } else { &question.ticket }.to_owned();
+    let tag = if question.ticket == ORCHESTRATOR_TICKET { "Orchestrator" } else { &question.ticket }.to_owned();
     let waiting = "waiting for you".to_owned();
     let (time, title) = (clock(&question.asked_at), question.question.clone());
     if !question.sources.is_empty() {
@@ -179,7 +180,7 @@ mod tests {
         assert_eq!(title(next_question(&state, &snoozed)), Some(("T-1".to_owned(), "First?".to_owned(), 1)));
 
         snoozed.insert(state.questions[0].id.clone(), Instant::now() + SNOOZE_CLOSED);
-        assert_eq!(title(next_question(&state, &snoozed)), Some(("ORCHESTRATOR".to_owned(), "Second?".to_owned(), 1)));
+        assert_eq!(title(next_question(&state, &snoozed)), Some(("Orchestrator".to_owned(), "Second?".to_owned(), 1)));
     }
 
     #[test]

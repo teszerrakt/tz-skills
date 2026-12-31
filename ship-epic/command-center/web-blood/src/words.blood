@@ -1,0 +1,106 @@
+// Text with marks in it: `code`, **bold**, [link](url), and ticket ids that must not break at their hyphen.
+namespace page
+
+@derive(Copy, std.Eq, std.Show)
+pub enum PieceKind { Plain, Code, Bold, Link }
+
+/// One stretch of a card's text.
+@derive(std.Eq, std.Show)
+pub struct Piece { pub kind: PieceKind, pub text: str, pub url: str = "" }
+
+/// Where the first byte in `stops` is, from `at` on.
+priv fn next_of(text: str, at: u64, stops: str) -> u64 {
+    let i = at
+    while i < text.len() && !has_byte(stops, text.byte(i)) { i += 1 }
+    i
+}
+
+priv fn has_byte(s: str, b: u8) -> bool {
+    for i in 0..s.len() { if s.byte(i) == b { return true } }
+    false
+}
+
+/// The marked piece that starts at `at`, and where it ends.
+priv fn marked_at(text: str, at: u64) -> Option<(Piece, u64)> {
+    if std.text.matches_at(text, at, "`") {
+        let end = next_of(text, at + 1, "`")
+        if end == at + 1 || end == text.len() { return .None }
+        return .Some((Piece { kind: .Code, text: text[at + 1..end].clone() }, end + 1))
+    }
+    if std.text.matches_at(text, at, "**") {
+        let end = next_of(text, at + 2, "*")
+        if end == at + 2 || !std.text.matches_at(text, end, "**") { return .None }
+        return .Some((Piece { kind: .Bold, text: text[at + 2..end].clone() }, end + 2))
+    }
+    if !std.text.matches_at(text, at, "[") { return .None }
+    let end = next_of(text, at + 1, "[]")
+    let is_link = std.text.matches_at(text, end, "](http://") || std.text.matches_at(text, end, "](https://")
+    if end == at + 1 || !is_link { return .None }
+    let close = next_of(text, end + 2, ") \t\r\n")
+    if !std.text.matches_at(text, close, ")") { return .None }
+    .Some((Piece { kind: .Link, text: text[at + 1..end].clone(), url: text[end + 2..close].clone() }, close + 1))
+}
+
+/// A card's text split at its marks.
+pub fn pieces(text: str) -> Vec<Piece> {
+    let found: Vec<Piece> = []
+    let plain = 0u64
+    let at = 0u64
+    while at < text.len() {
+        if marked_at(text, at) is .Some(hit) {
+            if at > plain { found.push(Piece { kind: .Plain, text: text[plain..at].clone() }) }
+            found.push(hit.0.clone())
+            at = hit.1
+            plain = at
+        } else {
+            at += 1
+        }
+    }
+    if plain < text.len() { found.push(Piece { kind: .Plain, text: text[plain..text.len()].clone() }) }
+    found
+}
+
+/// A card's text with its marks drawn.
+fn words(text: str) -> Vec<html.Html> {
+    [match piece.kind {
+        .Plain => html"${piece.text}",
+        .Code => html"<code class='code-text'>${piece.text}</code>",
+        .Bold => html"<b>${piece.text}</b>",
+        .Link => html"<a href='${piece.url}' target='_blank' rel='noopener'>${piece.text}</a>",
+    } for piece in pieces(text)]
+}
+
+priv fn is_upper(b: u8) -> bool { b >= 65 && b <= 90 }
+priv fn is_digit(b: u8) -> bool { b >= 48 && b <= 57 }
+priv fn is_word(b: u8) -> bool { is_upper(b) || is_digit(b) || (b >= 97 && b <= 122) || b == 95 }
+
+/// Where the ticket id that starts at `at` ends, or `at` when none does.
+priv fn id_end(text: str, at: u64) -> u64 {
+    if !is_upper(text.byte(at)) || (at > 0 && is_word(text.byte(at - 1))) { return at }
+    let dash = at
+    while dash < text.len() && (is_upper(text.byte(dash)) || is_digit(text.byte(dash))) { dash += 1 }
+    if dash - at > 10 || !std.text.matches_at(text, dash, "-") { return at }
+    let end = dash + 1
+    while end < text.len() && is_digit(text.byte(end)) { end += 1 }
+    if end == dash + 1 { at } else { end }
+}
+
+/// Text whose ticket ids never break at their hyphen.
+fn whole_ids(text: str) -> Vec<html.Html> {
+    let parts: Vec<html.Html> = []
+    let plain = 0u64
+    let at = 0u64
+    while at < text.len() {
+        let end = id_end(text, at)
+        if end == at {
+            at += 1
+            continue
+        }
+        if at > plain { parts.push(html"${text[plain..at].clone()}") }
+        parts.push(html"<span class='whole'>${text[at..end].clone()}</span>")
+        at = end
+        plain = end
+    }
+    if plain < text.len() { parts.push(html"${text[plain..text.len()].clone()}") }
+    parts
+}

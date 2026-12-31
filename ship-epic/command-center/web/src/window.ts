@@ -1,6 +1,6 @@
 import { joined } from "./model/status";
 import { faviconColours } from "./theme.css";
-import type { Run } from "./wire";
+import type { Run, Theme } from "./wire";
 
 /** Such as "(2) epic-1 · AFK · Ship" */
 export function windowTitle(waiting: number, run: Run | null, isPast: boolean): string {
@@ -18,4 +18,30 @@ export function setFavicon(isWaiting: boolean): void {
   document
     .querySelector("#favicon")
     ?.setAttribute("href", `data:image/svg+xml,${encodeURIComponent(svg)}`);
+}
+
+function paintBrowser(): void {
+  const ground = getComputedStyle(document.body).backgroundColor;
+  document.querySelector("#theme-color")?.setAttribute("content", ground);
+}
+
+/** Also kept in the browser, where index.html reads it before the server has answered */
+export function setTheme(theme: Theme): void {
+  document.documentElement.dataset.theme = theme;
+  paintBrowser();
+  try {
+    localStorage.setItem("theme", theme);
+  } catch {
+    // Storage can be full or blocked, and an error let through here would stop the whole page
+  }
+}
+
+/** Keeps a phone's status bar in the page's colour, also before the server has answered */
+export function followDevice(): () => void {
+  paintBrowser();
+  const isDark = matchMedia("(prefers-color-scheme: dark)");
+  isDark.addEventListener("change", paintBrowser);
+  return () => {
+    isDark.removeEventListener("change", paintBrowser);
+  };
 }

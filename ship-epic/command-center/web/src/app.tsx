@@ -1,23 +1,32 @@
 import { createEffect, onSettled, Show } from "solid-js";
+import { Tabs } from "@ui-sdk/solid/tabs";
 import type { JSX } from "@solidjs/web";
-import { columns, left, middle, page, right } from "./app.css";
+import { page } from "./app.css";
+import { Columns } from "./app-columns";
 import { Header } from "./header";
-import { Middle } from "./middle";
-import { RunPanel } from "./run-panel";
-import { follow } from "./store/live";
-import { followAddress, keepTime, past, shown, waiting } from "./store/view";
-import { setFavicon, windowTitle } from "./window";
-import { WorkersPanel } from "./workers-panel";
+import { follow, live } from "./store/live";
+import {
+  followAddress,
+  followWidth,
+  keepTime,
+  openTicket,
+  past,
+  shown,
+  showTab,
+  tab,
+  waiting,
+} from "./store/view";
+import { followDevice, setFavicon, setTheme, windowTitle } from "./window";
 
-/** Follows the server and the address for as long as the page is open */
+/** Follows the server, the address and the window for as long as the page is open */
 function useServer(): void {
   onSettled(() => {
-    const stopFollowing = follow(followAddress);
-    const stopTime = keepTime();
+    const stops = [follow(followAddress), keepTime(), followWidth(), followDevice()];
     addEventListener("hashchange", followAddress);
     return () => {
-      stopFollowing();
-      stopTime();
+      for (const stop of stops) {
+        stop();
+      }
       removeEventListener("hashchange", followAddress);
     };
   });
@@ -37,27 +46,33 @@ function useWindow(): void {
   );
 }
 
+function useTheme(): void {
+  createEffect(
+    () => live()?.theme,
+    (theme) => {
+      if (theme !== undefined) {
+        setTheme(theme);
+      }
+    },
+  );
+}
+
 export function App(): JSX.Element {
   useServer();
   useWindow();
+  useTheme();
   return (
-    <div class={page}>
+    <Tabs
+      class={page}
+      value={openTicket() === "" ? tab() : null}
+      onValueChange={(next) => {
+        if (next !== null) {
+          showTab(next);
+        }
+      }}
+    >
       <Header />
-      <Show when={shown()}>
-        {(state) => (
-          <div class={columns}>
-            <aside class={left}>
-              <RunPanel state={state()} />
-            </aside>
-            <main class={middle}>
-              <Middle state={state()} />
-            </main>
-            <aside class={right}>
-              <WorkersPanel state={state()} />
-            </aside>
-          </div>
-        )}
-      </Show>
-    </div>
+      <Show when={shown()}>{(state) => <Columns state={state()} />}</Show>
+    </Tabs>
   );
 }

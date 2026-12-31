@@ -1,7 +1,7 @@
 import { Textarea } from "@ui-sdk/solid/textarea";
 import type { JSX } from "@solidjs/web";
 import { draft, setDraft } from "../store/drafts";
-import { textBox } from "./looks.css";
+import { textBox } from "./controls.css";
 
 /** A text box whose words survive switching tabs, kept under a name until they are sent */
 export function DraftBox(props: {

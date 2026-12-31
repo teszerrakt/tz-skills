@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { PullRequest, State } from "../wire";
 import { finding, openPr, planned, stateOf } from "./fixture";
-import { mergeOrder, stepText, stepTones, tickets } from "./tickets";
+import { stepText, stepTones } from "./steps";
+import { mergeOrder, tickets } from "./tickets";
 import type { Ticket } from "./tickets";
 
 const DONE = { A: { ticket: "A", step: "12/12", stopped: "done" as const } };

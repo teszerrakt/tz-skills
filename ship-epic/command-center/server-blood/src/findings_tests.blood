@@ -1,0 +1,49 @@
+namespace ship_ui
+
+priv fn found(mut state: State) needs { std.sys.Clock } fails { Refusal, std.json.Bad } {
+    let finding = body(r#"{"ticket": "T-1", "id": "F1", "by": "row check", "severity": "major", "claim": "AC 3 has no test"}"#)?
+    assert record_finding(mut state, finding)? is .New(_)
+}
+
+test "the same id again updates the finding and keeps its past" {
+    provide { std.sys.Host } {
+        let state = State {}
+        found(mut state)?
+        assert record_finding(mut state, body(r#"{"ticket": "T-1", "id": "F1", "outcome": "fixed"}"#)?)? is .Updated(_)
+
+        assert state.findings.len() == 1
+        let finding = state.findings[0]
+        assert finding.outcome == .Fixed && finding.severity == .Major && finding.history[0].outcome == .Open
+        std.test.assert_eq("claim", finding.claim, "AC 3 has no test")
+    }
+}
+
+test "a verdict without an id is a whole review" {
+    provide { std.sys.Host } {
+        let state = State {}
+        record_finding(mut state, body(r#"{"ticket": "T-1", "by": "spec review", "verdict": "BLOCK"}"#)?)?
+        std.test.assert_eq("verdict", state.reviews[0].verdict, "BLOCK")
+        assert state.findings.is_empty()
+    }
+}
+
+test "a word outside the list is refused and changes nothing" {
+    provide { std.sys.Host } {
+        let state = State {}
+        found(mut state)?
+        let sent = body(r#"{"ticket": "T-1", "id": "F1", "outcome": "gone", "claim": "x"}"#)?
+        let message = try { record_finding(mut state, sent)?; "recorded" } catch { Refusal { message, .. } => message }
+        std.test.assert_eq("refusal", message, "outcome must be one of: open, fixed, refused, withdrawn, held, accepted")
+        std.test.assert_eq("claim", state.findings[0].claim, "AC 3 has no test")
+    }
+}
+
+test "accepting a finding saves it as a follow-up" {
+    provide { std.sys.Host } {
+        let state = State {}
+        found(mut state)?
+        rule_on(mut state, body(r#"{"ticket": "T-1", "id": "F1", "choice": "accept", "note": "Next sprint."}"#)?)?
+        assert state.findings[0].outcome == .Accepted
+        std.test.assert_eq("sentence", state.follow_ups[0].sentence, "AC 3 has no test Next sprint.")
+    }
+}

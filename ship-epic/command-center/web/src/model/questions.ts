@@ -7,6 +7,11 @@ export function letter(index: number): string {
   return LETTERS.charAt(index);
 }
 
+/** Why the asker would pick what it recommends. An older question has no such reason */
+export function whyPick(question: Question): string {
+  return question.why === "" ? "" : question.because;
+}
+
 function open(state: State): Question[] {
   return state.questions.filter((question) => question.answer === null);
 }

@@ -9,11 +9,11 @@ use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use tokio::process::{Child, Command};
 
-use super::assets::WINDOWS_CARD;
+use super::assets::{WINDOWS_CARD, card_on_disk};
 use super::card;
 use super::host::{HOST, Host};
 use super::process::{find_program, quiet};
-use crate::state::Choice;
+use crate::state::{Choice, Theme};
 use crate::store::short_id;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +51,14 @@ pub struct EventToast {
     pub body: String,
     /// The label on the button that opens the page.
     pub action: String,
+}
+
+/// What the spec file holds: the toast's own fields, and the appearance to draw it in.
+#[derive(Serialize)]
+struct Spec<'a> {
+    #[serde(flatten)]
+    toast: &'a Toast,
+    theme: Theme,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -91,7 +99,7 @@ impl Backend {
             Self::QmlCard => own("toast-card"),
             Self::Notification => own("toast-notification"),
             Self::WindowsCard => {
-                let script = HOST.path_for_desktop(&WINDOWS_CARD.on_disk(data_dir)?);
+                let script = HOST.path_for_desktop(&card_on_disk(&WINDOWS_CARD, data_dir)?);
                 let mut command = quiet("powershell.exe");
                 // WPF needs a single-threaded apartment, hence -STA.
                 command.args(["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", &script, "-Spec"]);
@@ -101,9 +109,9 @@ impl Backend {
         }
     }
 
-    pub fn show(self, toast: &Toast, data_dir: &Path) -> anyhow::Result<Shown> {
+    pub fn show(self, toast: &Toast, theme: Theme, data_dir: &Path) -> anyhow::Result<Shown> {
         let spec = env::temp_dir().join(format!("ship-ui-toast-{}.json", short_id()));
-        fs::write(&spec, serde_json::to_string(toast)?).context("could not write the toast's spec")?;
+        fs::write(&spec, serde_json::to_string(&Spec { toast, theme })?).context("could not write the toast's spec")?;
         let shown = |spec: &Path| anyhow::Ok(self.command(spec, data_dir)?.stdout(Stdio::piped()).spawn()?);
         match shown(&spec) {
             Ok(child) => Ok(Shown { child, spec }),
@@ -215,7 +223,7 @@ mod tests {
     }
 
     #[test]
-    fn the_spec_names_its_kind_beside_its_fields() {
+    fn the_spec_names_its_kind_and_theme_beside_its_fields() {
         let toast = Toast::Stop(EventToast {
             tag: "T-1".to_owned(),
             state: "stopped".to_owned(),
@@ -224,7 +232,8 @@ mod tests {
             body: "lint".to_owned(),
             action: "Open".to_owned(),
         });
-        let spec = json!({"kind": "stop", "tag": "T-1", "state": "stopped", "time": "13:10", "title": "A check failed", "body": "lint", "action": "Open"});
-        assert_eq!(serde_json::to_value(toast).unwrap(), spec);
+        let spec = json!({"kind": "stop", "tag": "T-1", "state": "stopped", "time": "13:10", "title": "A check failed", "body": "lint", "action": "Open", "theme": "dark"});
+        assert_eq!(serde_json::to_value(Spec { toast: &toast, theme: Theme::Dark }).unwrap(), spec);
+        assert_eq!(serde_json::from_value::<Toast>(spec).unwrap(), toast);
     }
 }

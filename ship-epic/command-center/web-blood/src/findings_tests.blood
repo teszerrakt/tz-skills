@@ -1,0 +1,45 @@
+namespace page
+
+fn three_findings() -> Vec<Finding> {
+    [
+        Finding { severity: .Blocker, outcome: .Fixed, ..finding("F1") }
+        Finding { severity: .Minor, ..finding("F2") }
+        finding("F3")
+    ]
+}
+
+test "judges come before review threads, and open findings first by severity" {
+    let s = finished_run()
+    s.findings = three_findings()
+    s.prs.insert("A", open_pr(Checks { items: [ReviewItem { id: "T1", by: "CodeRabbit", severity: .Major }], ..green() }))
+    let groups = s.judge_groups("A")
+    std.test.assert_eq("judges", [group.by.clone() for group in groups], ["spec review", "CodeRabbit"])
+    std.test.assert_eq("findings", [f.id.clone() for f in groups[0].findings], ["F3", "F2", "F1"])
+    std.test.assert_eq("open", groups[0].open, 2)
+}
+
+test "an active worker is working on its open findings" {
+    let s = run_of([planned("A")])
+    s.workers.insert("A", Worker { ticket: "A" })
+    s.findings = three_findings()
+    let group = s.judge_groups("A")[0].clone()
+    assert group.findings[0].outcome is .Working
+    std.test.assert_eq("still open", group.open, 2)
+}
+
+fn to_rule_ids(s: State) -> Vec<str> { [f.id.clone() for f in s.to_rule()] }
+
+test "the user rules on findings of finished tickets, worst first" {
+    let s = finished_run()
+    s.findings = [Finding { severity: .Note, ..finding("F1") }, Finding { outcome: .Held, ..finding("F2") }]
+    std.test.assert_eq("order", to_rule_ids(s), ["F2", "F1"])
+
+    s.prs.insert("A", PullRequest { state: .Merged, ..open_pr(green()) })
+    assert to_rule_ids(s).is_empty()
+    s.prs = Map.new()
+    s.workers.insert("A", Worker { ticket: "A" })
+    assert to_rule_ids(s).is_empty()
+    s.workers.insert("A", finished("A"))
+    s.findings = [Finding { fix_asked: .Some(LATER), ..finding("F1") }]
+    assert to_rule_ids(s).is_empty()
+}

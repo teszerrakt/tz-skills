@@ -1,14 +1,24 @@
 import { For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { groupName, line, place, text, ticketId } from "./merge-order.css";
+import { line, place, status as statusLook, text } from "./merge-order.css";
 import { joined } from "./model/status";
 import type { Status } from "./model/status";
 import { mergeOrder } from "./model/tickets";
 import type { Ticket } from "./model/tickets";
 import { clock } from "./model/time";
 import { tickets } from "./store/view";
-import { Empty, facts, Label, mono, OutLink, row, rowTitle, StatusText } from "./ui";
-import type { IconName } from "./ui";
+import {
+  Empty,
+  facts,
+  idText,
+  OutLink,
+  row,
+  rows,
+  rowTitle,
+  Section,
+  small,
+  StatusText,
+} from "./ui";
 import type { Checks, State } from "./wire";
 
 const BOT: Record<Checks["rabbit"], string> = {
@@ -30,7 +40,7 @@ function checksText(checks: Checks): string {
   return joined([
     `${CI[checks.ci]}${failing}`,
     BOT[checks.rabbit],
-    `${checks.threads} thread${checks.threads === 1 ? "" : "s"} open`,
+    checks.threads > 0 && `${checks.threads} thread${checks.threads === 1 ? "" : "s"} open`,
     checks.conflict === true && "conflicts",
   ]);
 }
@@ -38,25 +48,27 @@ function checksText(checks: Checks): string {
 function MergeRow(props: { ticket: Ticket; place: string; status: Status }): JSX.Element {
   const title = () => (props.ticket.title === "" ? props.ticket.pr?.title : props.ticket.title);
   return (
-    <div class={row}>
-      <div class={line}>
-        <div class={[mono, place]}>{props.place}</div>
-        <div class={[mono, ticketId]}>{props.ticket.id}</div>
-        <div class={text}>
-          <div class={rowTitle}>{title()}</div>
+    <div class={[row, line]}>
+      <span class={place}>{props.place}</span>
+      <div class={text}>
+        <div class={rowTitle}>{title()}</div>
+        <div class={[facts, small]}>
+          <span class={idText}>{props.ticket.id}</span>
           <Show when={props.ticket.pr}>
             {(pr) => (
-              <div class={[facts, mono]}>
+              <>
                 <OutLink href={pr().url} icon="pr">
                   #{pr().number}
                 </OutLink>
-                <Show when={pr().checks}>{(checks) => checksText(checks())}</Show>
-              </div>
+                <Show when={pr().checks}>{(checks) => <span>{checksText(checks())}</span>}</Show>
+              </>
             )}
           </Show>
         </div>
-        <StatusText status={props.status} />
       </div>
+      <span class={statusLook}>
+        <StatusText status={props.status} />
+      </span>
     </div>
   );
 }
@@ -74,7 +86,6 @@ function withoutPrStatus(ticket: Ticket, merged: Ticket[]): Status {
 
 /** One stretch of the order */
 function Group(props: {
-  icon: IconName;
   title: string;
   tickets: Ticket[];
   placeOf: (index: number) => string;
@@ -82,18 +93,18 @@ function Group(props: {
 }): JSX.Element {
   return (
     <Show when={props.tickets.length > 0}>
-      <Label icon={props.icon} class={groupName}>
-        {props.title} · {props.tickets.length}
-      </Label>
-      <For each={props.tickets} keyed={(ticket) => ticket.id}>
-        {(ticket, index) => (
-          <MergeRow
-            ticket={ticket()}
-            place={props.placeOf(index())}
-            status={props.statusOf(ticket())}
-          />
-        )}
-      </For>
+      <Section title={props.title} count={props.tickets.length} />
+      <div class={rows}>
+        <For each={props.tickets} keyed={(ticket) => ticket.id}>
+          {(ticket, index) => (
+            <MergeRow
+              ticket={ticket()}
+              place={props.placeOf(index())}
+              status={props.statusOf(ticket())}
+            />
+          )}
+        </For>
+      </div>
     </Show>
   );
 }
@@ -106,27 +117,24 @@ export function MergeOrder(props: { state: State }): JSX.Element {
     <Show
       when={planned().some((ticket) => ticket.pr !== undefined)}
       fallback={
-        <Empty title="No PR yet.">
+        <Empty title="No PR yet">
           PRs show up here once a worker opens one. The order follows which ticket waits for which.
         </Empty>
       }
     >
       <Group
-        icon="check"
         title="Merged"
         tickets={order().merged}
         placeOf={(index) => String(index + 1)}
         statusOf={mergedStatus}
       />
       <Group
-        icon="order"
         title="Merge next, in this order"
         tickets={order().next}
         placeOf={(index) => String(order().merged.length + index + 1)}
         statusOf={(ticket) => ticket.merge ?? ticket.status}
       />
       <Group
-        icon="pause"
         title="No PR yet"
         tickets={order().withoutPr}
         placeOf={() => ""}

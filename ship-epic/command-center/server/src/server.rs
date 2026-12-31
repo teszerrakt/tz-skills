@@ -26,7 +26,7 @@ use crate::fields::Fields;
 use crate::refusal::{Refusal, Result};
 use crate::state::{Answer, Decision, Finding, Question};
 use crate::store::Store;
-use crate::{attention, decisions, findings, github, page, pictures, questions, runs, sessions, toasts, workers};
+use crate::{attention, decisions, findings, github, page, pictures, questions, runs, sessions, settings, toasts, workers};
 
 const MAX_BODY_BYTES: usize = 1_000_000;
 
@@ -220,19 +220,8 @@ async fn start_run(Shared(app): AppState, Posted(body): Posted) -> Result<Respon
 }
 
 async fn change_settings(Shared(app): AppState, Posted(body): Posted) -> Result<Json<Value>> {
-    let toasts = body.flag("toasts");
-    let sets_profiles = body.is_list("profiles");
-    if toasts.is_none() && !sets_profiles {
-        return Err(Refusal::bad_request("send toasts (true or false) or profiles (a list of folders)"));
-    }
-    let settings = app.store.change(|state| {
-        if sets_profiles {
-            sessions::set_profiles(state, body.list("profiles"))?;
-        }
-        state.toasts = toasts.unwrap_or(state.toasts);
-        Ok(json!({"toasts": state.toasts, "profiles": state.profiles}))
-    })?;
-    if sets_profiles {
+    let settings = app.store.change(|state| settings::change(state, &body))?;
+    if body.is_list("profiles") {
         app.sessions_wanted.notify_one();
     }
     Ok(Json(settings))

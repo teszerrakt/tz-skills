@@ -421,6 +421,23 @@ pub struct Session {
     pub profile: String,
 }
 
+/// The appearance of the page and of the toasts. System follows the desktop's own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, EnumString, VariantNames)]
+#[serde(rename_all = "lowercase")]
+#[strum(serialize_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// A saved word that a later version wrote must not keep this one from starting.
+fn theme_or_system<'de, D: Deserializer<'de>>(input: D) -> Result<Theme, D::Error> {
+    let saved = serde_json::Value::deserialize(input)?;
+    Ok(saved.as_str().and_then(|word| word.parse().ok()).unwrap_or_default())
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct State {
@@ -436,6 +453,8 @@ pub struct State {
     pub reviews: Vec<Review>,
     pub sessions: IndexMap<String, Session>,
     pub toasts: bool,
+    #[serde(deserialize_with = "theme_or_system")]
+    pub theme: Theme,
     pub profiles: Vec<String>,
 }
 
@@ -454,6 +473,7 @@ impl Default for State {
             reviews: Vec::new(),
             sessions: IndexMap::new(),
             toasts: true,
+            theme: Theme::System,
             profiles: Vec::new(),
         }
     }
@@ -493,5 +513,21 @@ impl State {
     pub fn ahead_of(&self, ticket: &str) -> Option<&str> {
         let planned = self.run.as_ref()?.tickets.iter().find(|t| t.ticket == ticket)?;
         (!planned.after.is_empty()).then_some(planned.after.as_str())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_saved_theme_is_read_back_and_anything_else_reads_as_system() {
+        let read = |saved| serde_json::from_value::<State>(saved).unwrap().theme;
+        assert_eq!(read(json!({"theme": "dark"})), Theme::Dark);
+        for saved in [json!({}), json!({"theme": "sepia"}), json!({"theme": null}), json!({"theme": 5})] {
+            assert_eq!(read(saved), Theme::System);
+        }
     }
 }

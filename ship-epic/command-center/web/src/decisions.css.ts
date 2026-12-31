@@ -1,48 +1,73 @@
 import { style } from "@vanilla-extract/css";
+import { STACKED } from "./breakpoint";
+import { TILE } from "./shape";
 import { vars } from "./theme.css";
+import { arriving } from "./ui/looks.css";
 
 export const decision = style({
   display: "flex",
-  flexWrap: "wrap",
-  alignItems: "flex-start",
+  alignItems: "center",
   gap: 16,
+  "@media": { [STACKED]: { alignItems: "flex-start", gap: 8 } },
 });
-export const decisionText = style({ flex: 1, minWidth: 260 });
+export const decisionText = style({ flex: 1, minWidth: 0 });
 export const about = style({
   display: "flex",
   flexWrap: "wrap",
   alignItems: "center",
-  gap: "4px 10px",
-  marginBottom: 4,
-  font: `12px/1.5 ${vars.mono}`,
+  gap: "2px 7px",
+  marginBottom: 6,
+  fontSize: 13,
+  letterSpacing: 0,
   color: vars.dim,
 });
-export const choice = style({ fontSize: 16, fontWeight: 600, letterSpacing: "-.01em" });
-export const changed = style({ maxWidth: "78ch", fontSize: 12.5, color: vars.dim });
-export const note = style({ maxWidth: "78ch", fontSize: 13, color: vars.dim });
-export const spaced = style({ paddingTop: 12 });
-
-export const form = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: 12,
-  paddingTop: 14,
-  borderTop: `1px solid ${vars.line}`,
+export const asked = style({ color: vars.soft, textWrap: "pretty" });
+export const choice = style({
+  marginTop: 1,
+  fontSize: 18,
+  lineHeight: 1.35,
+  fontWeight: 600,
+  letterSpacing: "-.016em",
 });
+export const changed = style({
+  marginTop: 4,
+  maxWidth: "78ch",
+  fontSize: 13,
+  letterSpacing: 0,
+  color: vars.dim,
+});
+export const note = style({
+  marginTop: 4,
+  maxWidth: "78ch",
+  fontSize: 13,
+  letterSpacing: 0,
+  color: vars.dim,
+});
+
+export const form = style([
+  arriving,
+  { display: "flex", flexDirection: "column", gap: 14, marginTop: 22 },
+]);
 export const current = style({
   display: "flex",
   alignItems: "center",
-  gap: 12,
-  minHeight: 46,
-  padding: "8px 14px",
+  gap: 14,
+  minHeight: 56,
+  padding: "12px 16px",
   color: vars.dim,
-  border: `1px dashed ${vars.line}`,
-  borderRadius: 6,
+  borderRadius: TILE,
+  boxShadow: `inset 0 0 0 1px ${vars.edge}`,
 });
-export const happens = style({
-  padding: "12px 14px",
-  background: vars.bg,
-  border: `1px solid ${vars.line}`,
-  borderRadius: 6,
+export const happens = style({ marginTop: 6, fontSize: 14.5, color: vars.soft });
+/** It takes focus when the form opens, and nothing in it can be pressed */
+export const formTitle = style({ outline: "none" });
+export const reason = style({ display: "flex", flexDirection: "column", gap: 8 });
+export const actions = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: 8,
+  "@media": { [STACKED]: { display: "grid" } },
 });
-export const actions = style({ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 });
+/** Narrow on a phone, so the answer beside it keeps its lines whole */
+export const change = style({ "@media": { [STACKED]: { padding: "0 13px" } } });

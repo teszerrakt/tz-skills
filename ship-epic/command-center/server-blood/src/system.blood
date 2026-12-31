@@ -1,0 +1,8 @@
+namespace ship_ui
+
+/// What the program uses of the machine. Not `std.sys.Host`: a background thread may use neither its terminal
+/// nor its live environment, so this has no terminal and reads one copy of the environment.
+pub layer System = {
+    std.sys.SystemFs, std.sys.Clock.Live, std.sys.SystemProcess, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Signals.Live,
+    std.sys.SystemStdio, std.sys.Random.Live, std.sys.TlsRoots.Live, std.sys.Env.Snapshot,
+}

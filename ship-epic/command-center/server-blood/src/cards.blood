@@ -1,0 +1,179 @@
+// The card behind a question: the same file the question-marker skill's card.ts draws. It is checked here too,
+// since a session can hand one over without that skill installed.
+namespace ship_ui
+
+/// The user's question picker takes four, "Ask stakeholder" included.
+priv const MAX_CARD_OPTIONS: u64 = 4
+
+@derive(std.Json)
+priv struct Card {
+    question: str,
+    why: str,
+    disagree: bool,
+    sources: Vec<Source> = [],
+    context: Vec<Exhibit> = [],
+    options: Vec<CardOption>,
+    owner: str = "",
+    recommend: Recommend,
+}
+
+@derive(std.Json)
+priv struct CardOption {
+    title: str,
+    says: str,
+    facts: Map<str, str> = Map.new(),
+    @std.Json(flatten)
+    exhibit: Exhibit,
+}
+
+@derive(std.Json)
+priv struct Recommend {
+    option: str,
+    because: str,
+}
+
+/// How many the user picks from, "Ask stakeholder" included.
+priv fn option_count(card: Card) -> u64 {
+    card.options.len() + if card.owner.is_empty() { 0 } else { 1 }
+}
+
+/// "A" is 0. "Ask stakeholder" comes after the last option. -1 is no option's letter.
+priv fn recommended_index(card: Card) -> i64 {
+    let letters: Vec<str> = ["A", "B", "C", "D", "E", "F", "G", "H"]
+    for i in 0..std.num.min(option_count(card), letters.len()) {
+        if letters[i] == card.recommend.option { return i.to_i64() }
+    }
+    -1
+}
+
+/// Each part that is missing, in the words of whoever has to add it.
+priv fn card_problems(card: Card) -> Vec<str> {
+    let all = card.options.len()
+    let shown = card.options.filter { option => !option.exhibit.is_empty() }.len()
+    let with_facts = card.options.filter { option => !option.facts.is_empty() }.len()
+    let nothing_shown = card.sources.find_index { source => source.exhibit.is_empty() } is .Some(_)
+    let html_shown = card.sources.find_index { source => source.exhibit.html is .Some(_) } is .Some(_)
+    let empty_context = card.context.find_index { exhibit => exhibit.is_empty() } is .Some(_)
+    let nobody = ["someone", "somebody", "anyone", "else", "other"].to_vec()
+    let vague_owner = card.owner.split_whitespace().find_index { word => nobody.contains(word.lower()) } is .Some(_)
+
+    let problems: Vec<str> = []
+    if trimmed(card.question).is_empty() { problems.push("question is empty") }
+    if trimmed(card.why).is_empty() { problems.push("why is empty: what the question closes, and why it is open") }
+    if card.disagree && card.sources.len() < 2 { problems.push("things disagree, so sources has every one of them, two or more") }
+    if nothing_shown { problems.push("a source shows nothing: a picture, or a short quote") }
+    if html_shown { problems.push("a source is html: show the thing itself") }
+    if empty_context { problems.push("a context item shows nothing") }
+    if all < 2 || option_count(card) > MAX_CARD_OPTIONS {
+        problems.push("give two to four options, \"Ask stakeholder\" counted among them")
+    }
+    if shown > 0 && shown < all { problems.push("one option shows what it looks like, so all of them do") }
+    if with_facts > 0 && with_facts < all { problems.push("one option has facts, so all of them do") }
+    if recommended_index(card) < 0 { problems.push("recommend.option is no option's letter") }
+    if trimmed(card.recommend.because).is_empty() { problems.push("recommend.because is empty") }
+    if vague_owner { problems.push("owner names a role, such as designer") }
+    problems
+}
+
+priv const EXHIBITS: [str; 7] = ["code", "diff", "html", "image", "json", "quote", "table"]
+
+/// The card with at most one exhibit on each source and option, and exactly one in each context item.
+priv fn with_single_exhibits(card: std.json.Value) -> std.json.Value fails { Refusal } {
+    let .Object { keys, values } = card else { return card.clone() }
+    let kept = std.json.object()
+    for i in 0..keys.len() {
+        if values[i] is .List { items } && (keys[i] == "sources" || keys[i] == "options" || keys[i] == "context") {
+            let shown: buf<std.json.Value> = std.buf.new()
+            for at in 0..items.len() {
+                let item = single_exhibit(items[at])
+                if keys[i] == "context" && (item.len() != 1 || items[at].len() != 1) {
+                    fail bad_request("card: a context item is one exhibit and nothing else: ${std.text.join(EXHIBITS.to_vec(), ", ")}")
+                }
+                shown.push(item)
+            }
+            kept.push(keys[i], .List { items: shown })
+        } else {
+            kept.push(keys[i], values[i].clone())
+        }
+    }
+    std.json.ObjectBuilder.finish(move kept)
+}
+
+/// The item with its first exhibit alone, and with none when that one is of the wrong kind.
+priv fn single_exhibit(item: std.json.Value) -> std.json.Value {
+    let .Object { keys, values } = item else { return item.clone() }
+    let first = EXHIBITS.find_index { name => item.get_view(name) is .Some(_) }
+    let kept = std.json.object()
+    for i in 0..keys.len() {
+        let place = EXHIBITS.find_index { name => name == keys[i] }
+        if place is .Some(_) && (place != first || !shows_something(keys[i], values[i])) { continue }
+        kept.push(keys[i], values[i].clone())
+    }
+    std.json.ObjectBuilder.finish(move kept)
+}
+
+priv fn shows_something(name: str, value: std.json.Value) -> bool {
+    match name {
+        "json" => !value.is_null(),
+        "table" => (try std.json.decode<Vec<Vec<str>>>(value.encode())) is .Ok(_),
+        _ => value.is_str(),
+    }
+}
+
+/// A question with everything its card says. The caller adds who asks.
+pub fn card_question(json: std.json.Value) -> Question fails { Refusal } {
+    let given = with_single_exhibits(json)?
+    let card: Card = try { std.json.decode(given.encode())? } catch {
+        bad => { fail bad_request("card: ${json_problem(bad)}") }
+    }
+    let problems = card_problems(card)
+    if !problems.is_empty() { fail bad_request("card: ${std.text.join(problems, "; ")}") }
+    for source in mut card.sources {
+        if source.wide is .Some(false) { source.wide = .None }
+    }
+    Question {
+        question: plain(card.question),
+        why: card.why.clone(),
+        disagree: card.disagree,
+        sources: card.sources.clone(),
+        context: card.context.clone(),
+        options: card.options.map { option =>
+            Choice {
+                label: plain(option.title),
+                detail: option.says.clone(),
+                facts: option.facts.clone(),
+                exhibit: option.exhibit.clone(),
+            }
+        },
+        owner: card.owner.clone(),
+        recommended: recommended_index(card),
+        because: card.recommend.because.clone(),
+    }
+}
+
+/// A card's text as a toast or an answer line prints it: without `code`, **bold** and [link](url) marks.
+pub fn plain(text: str) -> str {
+    let out: str = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let open = text.find_byte_in(at, text.len(), 91u8)
+        out.push(text[at..open])
+        if open == text.len() { break }
+        if link_at(text, open) is .Some((label_end, end)) {
+            out.push(text[open + 1..label_end])
+            at = end
+        } else {
+            out.push("[")
+            at = open + 1
+        }
+    }
+    out.replace("**", "").replace("`", "")
+}
+
+/// Where the label of the link opening here ends, and where the whole link does.
+priv fn link_at(text: str, open: u64) -> Option<(u64, u64)> {
+    let label_end = text.find_byte_in(open + 1, text.len(), 93u8)
+    if label_end == open + 1 || !text[std.num.min(label_end + 1, text.len())..text.len()].starts_with("(") { return .None }
+    let end = text.find_byte_in(label_end + 2, text.len(), 41u8)
+    if end == text.len() { .None } else { .Some((label_end, end + 1)) }
+}

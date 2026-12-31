@@ -1,0 +1,129 @@
+// The card on a Linux desktop, drawn by toast-card.qml. It needs Qt's QML runtime, the layer-shell-qt module,
+// and a Wayland compositor that speaks layer shell, which GNOME's does not.
+namespace ship_ui
+
+/// QML can only write to the log, so the card logs each answer line behind this.
+priv const ANSWER_MARKER: str = "ship-ui-answer: "
+
+/// The `qml` runtime, not `qmlscene`: qmlscene reads every argument as another file to open, the spec included.
+priv const QML_RUNTIMES: [str; 2] = ["/usr/lib/qt6/bin/qml", "/usr/lib64/qt6/bin/qml"]
+priv const QML_MODULE_DIRS: [str; 4] =
+    ["/usr/lib/qt6/qml", "/usr/lib64/qt6/qml", "/usr/lib/x86_64-linux-gnu/qt6/qml", "/usr/lib/aarch64-linux-gnu/qt6/qml"]
+
+priv fn qml_runtime() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if find_program("qml6") is .Some(runtime) { return .Some(runtime.clone()) }
+    for path in QML_RUNTIMES {
+        if std.sys.Fs.exists(path) ?? false { return .Some(path.clone()) }
+    }
+    .None
+}
+
+pub fn can_show_card() -> bool needs { std.sys.Env, std.sys.Fs } {
+    let has_module = false
+    for dir in QML_MODULE_DIRS { has_module = has_module || (std.sys.Fs.exists("$dir/org/kde/layershell/qmldir") ?? false) }
+    let is_gnome = env_or("XDG_CURRENT_DESKTOP", "").lower().contains("gnome")
+    has_module && !is_gnome && !env_or("WAYLAND_DISPLAY", "").is_empty() && qml_runtime() is .Some(_)
+}
+
+/// `ship-ui toast-card --spec <file>`: shows the card and prints its answer line.
+pub fn show_card(spec_file: str, data_dir: str) needs { System } fails { Refusal } {
+    let (toast, spec) = read_spec(spec_file)?
+    let .Some(runtime) = qml_runtime() else { fail broken("no QML runtime: install qt6-declarative") }
+
+    let command = std.sys.command(runtime)
+    command.args = [card_on_disk(data_dir, "toast-card.qml", qml_card())?, "--", spec]
+    command.env = .Some(environment_with([
+        // Makes the card a layer-shell surface, which is what lets it sit in the screen corner.
+        ("QT_QPA_PLATFORM", "wayland"),
+        ("QT_WAYLAND_SHELL_INTEGRATION", "layer-shell"),
+        // Qt learns whether the desktop is light or dark from the portal, and asks it only with this theme.
+        ("QT_QPA_PLATFORMTHEME", "xdgdesktopportal"),
+        // Without a terminal on stderr, Qt logs to the journal instead, and the answer never gets here.
+        ("QT_FORCE_STDERR_LOGGING", "1"),
+    ]))
+    if !(toast is .Good { .. }) {
+        let sound = std.sys.command("canberra-gtk-play")
+        sound.args = ["-i", "message-new-instant"]
+        launch_detached(sound) catch { std.sys.IoError { .. } => {} }
+    }
+    let log = std.bytes.Bytes.new()
+    let _ = run_until_asked_to_close(command, .Stderr, 0, mut log, { _ => false })?
+    print_line(answer_lines(std.bytes.Bytes.into_str_lossy(move log)))
+}
+
+/// Everything else in the log is Qt's own noise.
+priv fn answer_lines(log: str) -> str {
+    let answers: Vec<str> = []
+    for line in log.lines() {
+        if (try line.split_once(ANSWER_MARKER)) is .Ok(pair) { answers.push(trimmed(pair.after)) }
+    }
+    if answers.is_empty() { "timeout" } else { std.text.join(answers, "\n") }
+}
+
+/// The toast a spec file describes, and the file's text.
+pub fn read_spec(file: str) -> (Toast, str) needs { std.sys.Fs } fails { Refusal } {
+    let text = read_file(file)?
+    let toast: Toast = std.json.decode(text) catch { std.json.Bad { .. } => { fail broken("the spec is not a toast") } }
+    (toast, text)
+}
+
+/// A card another program draws, with its fonts beside it.
+pub fn card_on_disk(folder: str, name: str, content: Vec<u8>) -> str needs { std.sys.Fs } fails { Refusal } {
+    for (font, bytes) in card_fonts() { let _ = on_disk("$folder/fonts", font, bytes)? }
+    on_disk(folder, name, content)?
+}
+
+/// Written out when it is missing or from another version.
+priv fn on_disk(folder: str, name: str, content: Vec<u8>) -> str needs { std.sys.Fs } fails { Refusal } {
+    let file = "$folder/$name"
+    if (std.sys.Fs.read(file) ?? []) == content { return file }
+    try {
+        std.sys.Fs.make_dir_all(folder)?
+        std.sys.Fs.write(file, content)?
+    } catch {
+        std.sys.IoError { kind, .. } => { fail broken("could not write $file: ${kind.message()}") }
+    }
+    file
+}
+
+pub enum OutputPipe { Stdout, Stderr }
+
+/// How a watched program came to its end.
+pub enum Ended { Itself, Enough, TookTooLong, AskedToClose }
+
+/// Runs a program and collects one of its outputs until it ends, `enough` has been read, `timeout` ns are up (0 for never),
+/// or the server asks this toast program to stop. It never outlives this call.
+pub fn run_until_asked_to_close(
+    command: std.sys.Command, from: OutputPipe, timeout: u64, mut out: std.bytes.Bytes, enough: |std.bytes.Bytes| -> bool,
+) -> Ended needs { System } fails { Refusal } {
+    let name = command.program.clone()
+    try {
+        let watcher = std.sys.Signals.open([.Term])?
+        defer std.sys.SignalWatcher.close(move watcher)?
+        let child = std.sys.spawn_io(command, std.sys.SpawnOptions {
+            stdin: .Null,
+            stdout: if from is .Stdout { .Capture } else { .Null },
+            stderr: if from is .Stderr { .Capture } else { .Null },
+            own_group: false,
+            reset_sigpipe: true,
+        })?
+        defer std.sys.IoChild.abort(move child)
+        let started = std.sys.Clock.now()
+        loop {
+            let read: Option<u64> = try {
+                .Some(if from is .Stdout { child.read_stdout_within(mut out, POLL)? } else { child.read_stderr_within(mut out, POLL)? })
+            } catch {
+                std.sys.IoError { kind: .TimedOut, .. } => .None,
+                _ => ?
+            }
+            if read is .Some(0) { break .Itself }
+            if enough(out) { break .Enough }
+            if std.sys.Signals.try_recv(watcher)? is .Some(_) { break .AskedToClose }
+            if timeout > 0 && std.sys.Clock.now() - started > timeout { break .TookTooLong }
+        }
+    } catch {
+        std.sys.IoError { kind, .. } => { fail broken("could not run $name: ${kind.message()}") }
+    }
+}
+
+priv const POLL: u64 = 100_000_000

@@ -1,14 +1,14 @@
-import { For, Show } from "solid-js";
+import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { brand, divider, header, place, placePart } from "./header.css";
-import { PopupsSwitch } from "./header-popups";
-import { ProfilesMenu } from "./header-profiles";
+import { brand, connected, connection as connectionLook, end, header, start } from "./header.css";
 import { RunMenu } from "./header-runs";
+import { SettingsMenu } from "./header-settings";
+import { TabButtons } from "./middle-tabs";
 import type { Status } from "./model/status";
 import { connection, live } from "./store/live";
 import type { Connection } from "./store/live";
 import { past, shown } from "./store/view";
-import { badge, grow, Icon, StatusText } from "./ui";
+import { badge, Boat, StatusText } from "./ui";
 
 const CONNECTION: Record<Connection, Status> = {
   connecting: { word: "connecting", tone: "wait" },
@@ -16,53 +16,41 @@ const CONNECTION: Record<Connection, Status> = {
   lost: { word: "not connected", tone: "bad" },
 };
 
-/** The machine and the user, which the orchestrator writes as "machine · user" */
-function Place(props: { where: string }): JSX.Element {
-  return (
-    <span class={place}>
-      <For each={props.where.split("·")} keyed={false}>
-        {(part, index) => (
-          <span class={placePart}>
-            <Icon name={index === 0 ? "monitor" : "user"} size="label" />
-            {part().trim()}
-          </span>
-        )}
-      </For>
-    </span>
-  );
-}
-
 // A past run changes no more, so what steers the live one steps aside
 const steered = () => (past() === null ? live() : undefined);
-const where = () => shown()?.run?.where ?? "";
 
+/** Over the page: which run, what to look at, and how the page behaves */
 export function Header(): JSX.Element {
   return (
     <header class={header}>
-      <span class={brand}>SHIP</span>
-      <span class={divider} />
-      <RunMenu />
-      <Show when={shown()?.run?.afk}>
-        <span class={badge.you} title="Unattended run: the orchestrator decides what can be undone">
-          AFK
+      <div class={start}>
+        <span class={brand}>
+          <Boat size={26} />
+          SHIP
         </span>
-      </Show>
-      <span class={grow} />
-      <Show when={steered()}>
-        {(state) => (
-          <>
-            <PopupsSwitch isOn={state().toasts} />
-            <ProfilesMenu profiles={state().profiles} />
-          </>
-        )}
-      </Show>
-      <Show when={where() !== ""}>
-        <Place where={where()} />
-      </Show>
-      <StatusText
-        status={CONNECTION[connection()]}
-        icon={connection() === "connecting" ? "clock" : undefined}
-      />
+        <RunMenu />
+      </div>
+      <Show when={shown()}>{(state) => <TabButtons state={state()} />}</Show>
+      <div class={end}>
+        <Show when={shown()?.run?.afk}>
+          <span
+            class={badge.plain}
+            title="Unattended run: the orchestrator decides what can be undone"
+          >
+            AFK
+          </span>
+        </Show>
+        <span
+          class={[connectionLook, { [connected]: connection() === "connected" }]}
+          title={CONNECTION[connection()].word}
+        >
+          <StatusText
+            status={CONNECTION[connection()]}
+            icon={connection() === "connecting" ? "clock" : undefined}
+          />
+        </span>
+        <Show when={steered()}>{(state) => <SettingsMenu state={state()} />}</Show>
+      </div>
     </header>
   );
 }

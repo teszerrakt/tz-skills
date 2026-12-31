@@ -1,0 +1,19 @@
+namespace ship_ui
+
+/// The body a test posts.
+pub fn body(json: str) -> Fields fails { std.json.Bad } {
+    Fields { body: std.json.decode(json)? }
+}
+
+test "a long text is cut between characters" {
+    std.test.assert_eq("cut", first_chars("añb✨c", 4), "añb✨")
+    std.test.assert_eq("whole", first_chars("añ", 4), "añ")
+}
+
+test "blanks around a text go, wide ones too" {
+    assert trimmed(" a b ") == "a b"
+    assert trimmed("\u{a0}\u{3000}é\u{2003}") == "é"
+    assert trimmed("é") == "é"
+    assert trimmed("\u{a0} ") == ""
+    assert trimmed("") == ""
+}

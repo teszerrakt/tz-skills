@@ -1,0 +1,77 @@
+namespace ship_ui
+
+/// A request body. Every field is optional and is read by the name and the length the caller expects.
+pub struct Fields {
+    pub body: std.json.Value = .Null,
+}
+
+/// A field as a string, cut to a length. Anything that is not a string reads as empty.
+pub fn Fields.text(f: Fields, name: str, max_length: u64) -> str {
+    match f.body.get_view(name) { .Some(value) => cut(value, max_length), .None => "" }
+}
+
+pub fn Fields.list(f: Fields, name: str) -> Vec<std.json.Value> {
+    match f.body.get_view(name) {
+        .Some(.List { items }) => [items[i].clone() for i in 0..items.len()],
+        _ => [],
+    }
+}
+
+pub fn Fields.value(f: Fields, name: str) -> Option<std.json.Value> {
+    match f.body.get_view(name) {
+        .Some(.Null) | .None => .None,
+        .Some(value) => .Some(value.to_owned()),
+    }
+}
+
+pub fn Fields.flag(f: Fields, name: str) -> Option<bool> {
+    match f.body.get_view(name) { .Some(value) => value.as_bool(), .None => .None }
+}
+
+pub fn Fields.whole_number(f: Fields, name: str) -> Option<i64> {
+    match f.body.get_view(name) { .Some(value) => value.as_i64(), .None => .None }
+}
+
+pub fn Fields.is_list(f: Fields, name: str) -> bool {
+    f.body.get_view(name) is .Some(.List { .. })
+}
+
+pub fn cut(value: std.json.Value, max_length: u64) -> str {
+    if value is .Str { value: text } { first_chars(text, max_length) } else { "" }
+}
+
+pub fn first_chars(text: str, count: u64) -> str {
+    if text.len() <= count { return text.clone() }
+    let taken: u64 = 0
+    for (at, _) in text.char_indices() {
+        if taken == count { return text[0..at].clone() }
+        taken += 1
+    }
+    text.clone()
+}
+
+/// Where the last character that is no blank ends, before the character after it says so.
+priv const PENDING: u64 = std.u64.MAX
+
+/// The text without the blanks around it, no-break and wide ones included, which `str.trim` leaves.
+pub fn trimmed(text: str) -> str {
+    let (from, to): (u64, u64) = (text.len(), 0)
+    for (at, char) in text.char_indices() {
+        // A character ends where the next one starts.
+        if to == PENDING { to = at }
+        if std.text.is_whitespace(char) { continue }
+        from = std.num.min(from, at)
+        to = PENDING
+    }
+    if from == text.len() { return "" }
+    text[from..std.num.min(to, text.len())].clone()
+}
+
+/// A field that takes one word from a fixed list. None when it was left out.
+pub fn one_of<T: std.Json>(f: Fields, name: str, words: str) -> Option<T> fails { Refusal } {
+    let given = f.text(name, 40)
+    if given.is_empty() { return .None }
+    try { .Some(std.json.decode(std.json.encode(given))?) } catch {
+        std.json.Bad { .. } => { fail bad_request("$name must be one of: $words") }
+    }
+}

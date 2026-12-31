@@ -22,17 +22,23 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: ship-epic/command-center/web
+        working-directory: ship-epic/command-center/web-blood
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      - run: bun run check
-      - run: bun run build
+      # The version package.blood pins. lld brings wasm-ld, which links the page.
+      - run: |
+          sudo apt-get install -yqq --no-install-recommends lld
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.28
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood lint
+      - run: blood check
+      - run: blood test
+      - run: bun build.ts
       - uses: actions/upload-artifact@v4
         with:
           name: page
-          path: ship-epic/command-center/web/dist
+          path: ship-epic/command-center/web-blood/dist
 
   server:
     runs-on: ubuntu-latest
@@ -63,7 +69,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: page
-          path: ship-epic/command-center/web/dist
+          path: ship-epic/command-center/web-blood/dist
       - run: rustup target add ${{ matrix.target }}
       - run: cargo build --release --locked --target ${{ matrix.target }}
       - run: cp target/${{ matrix.target }}/release/${{ matrix.built }} ${{ matrix.asset }}
@@ -75,6 +81,7 @@ jobs:
           ./${{ matrix.asset }} --version
           ./${{ matrix.asset }} questions
           curl --fail --silent http://127.0.0.1:4777/ | grep '<div id="app">'
+          curl --fail --silent --output /dev/null http://127.0.0.1:4777/page.wasm
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}

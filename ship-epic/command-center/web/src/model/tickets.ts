@@ -8,14 +8,13 @@ import type {
   Worker,
 } from "../wire";
 import { forUser, withOthers } from "./questions";
-import { joined } from "./status";
 import type { Status, Tone } from "./status";
 
 /** Where a ticket is: what its worker last said, unless GitHub says it merged */
 type Phase = StopReason | "working" | "queued";
 
 /** A review run after the worker finished, the orchestrator's own */
-interface LateReview {
+export interface LateReview {
   by: string;
   running: boolean;
   verdict: string;
@@ -51,7 +50,7 @@ const PHASE_STATUS: Record<Phase, Status> = {
   "blocked-by-ticket": { word: "waiting for a ticket", tone: "wait" },
   "gate-failed": { word: "a check failed", tone: "bad" },
   review: { word: "waiting on the review bot", tone: "wait" },
-  "held-draft": { word: "draft, held for its turn", tone: "wait" },
+  "held-draft": { word: "draft, held for its turn", tone: "wait", mark: "pencil" },
   done: { word: "finished", tone: "ok" },
   merged: { word: "merged", tone: "ok" },
   working: { word: "working", tone: "run" },
@@ -132,7 +131,9 @@ function blockedByReview(ticket: Ticket, threads: number): Status | undefined {
   if (ticket.review?.running === true) {
     return { word: "being reviewed", tone: "run" };
   }
-  return threads > 0 ? { word: `${count(threads, "review thread")} open`, tone: "you" } : undefined;
+  return threads > 0
+    ? { word: `${count(threads, "review thread")} open`, tone: "you", mark: "alert" }
+    : undefined;
 }
 
 /** What the PR's own checks say, or nothing when they are all fine */
@@ -155,7 +156,7 @@ function blockedBeforeChecks({ ticket, pr, ahead }: OpenPr): Status | undefined 
     return { word: `merge ${name} first`, tone: "wait" };
   }
   if (pr.draft) {
-    return { word: "still a draft", tone: "run" };
+    return { word: "still a draft", tone: "run", mark: "pencil" };
   }
   const isHandedOver = ["done", "review", "queued"].includes(ticket.phase);
   return isHandedOver ? undefined : { word: "worker is still on it", tone: "run" };
@@ -169,7 +170,7 @@ function mergeStatus(open: OpenPr): Status {
   }
   const left = state.findings.filter((f) => f.ticket === ticket.id && isUnsettled(f)).length;
   if (left > 0) {
-    return { word: `${left} open, needs you`, tone: "you" };
+    return { word: `${left} open, needs you`, tone: "you", mark: "alert" };
   }
   const bot = pr.checks?.rabbit ?? "waiting";
   // A clean fallback review stands in for a rate-limited bot
@@ -233,34 +234,6 @@ export function tickets(state: State): Ticket[] {
     }
   }
   return all;
-}
-
-/** The colour of each step's segment: a tone, or nothing for a step not reached yet */
-export function stepTones(ticket: Ticket): (Tone | "none")[] {
-  return Array.from({ length: ticket.steps }, (_, index) => {
-    const step = index + 1;
-    if (ticket.phase === "done" || ticket.phase === "merged") {
-      // The last step is not done while its PR still waits on CI, the bot or a thread
-      const isLast = step === ticket.steps && ticket.phase === "done";
-      return isLast ? (ticket.merge?.tone ?? "ok") : "ok";
-    }
-    if (step === ticket.step) {
-      return ticket.status.tone;
-    }
-    return step < ticket.step ? "ok" : "none";
-  });
-}
-
-function reviewText({ by, running, verdict, open }: LateReview): string {
-  return running ? `${by} running` : joined([`${by}: ${verdict}`, open > 0 && `${open} open`]);
-}
-
-/** Such as "step 9 of 12 · spec review: BLOCK · 2 open" */
-export function stepText(ticket: Ticket): string {
-  return joined([
-    ticket.step > 0 && `step ${ticket.step} of ${ticket.steps}`,
-    ticket.review && reviewText(ticket.review),
-  ]);
 }
 
 /** Which kind of place a ticket has in the merge order */

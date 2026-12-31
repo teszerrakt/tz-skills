@@ -1,11 +1,11 @@
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, onSettled, Show } from "solid-js";
 import { Button } from "@ui-sdk/solid/button";
 import { Radio, RadioGroup } from "@ui-sdk/solid/radio";
 import type { JSX } from "@solidjs/web";
-import { actions, form, current, happens } from "./decisions.css";
+import { actions, current, form, formTitle, happens, reason } from "./decisions.css";
 import { clearDraft, draft } from "./store/drafts";
 import { post } from "./store/live";
-import { btnMain, btnQuiet, DraftBox, grow, label, mono, option, options } from "./ui";
+import { btn, btnMain, DraftBox, grow, label, Mark, option, options, radio, small } from "./ui";
 import type { Decision } from "./wire";
 
 function sendText(picked: string | null, isOver: boolean, ticket: string): string {
@@ -44,13 +44,15 @@ function NewAnswer(props: {
             when={text() === props.decision.choice}
             fallback={
               <Radio value={text()} class={option}>
+                <span class={radio} />
                 {text()}
               </Radio>
             }
           >
             <div class={current}>
+              <Mark name="check" size="large" />
               <span class={grow}>{text()}</span>
-              <span class={mono}>your answer now</span>
+              <span class={small}>your answer now</span>
             </div>
           </Show>
         )}
@@ -69,6 +71,25 @@ async function revise(
   }
 }
 
+/** The button that opened the form is gone, so without this the keyboard starts over at the top */
+function FormTitle(): JSX.Element {
+  let title: HTMLElement | null = null;
+  onSettled(() => {
+    title?.focus({ preventScroll: true });
+  });
+  return (
+    <div
+      class={[label, formTitle]}
+      tabindex={-1}
+      ref={(made) => {
+        title = made;
+      }}
+    >
+      Pick the new answer
+    </div>
+  );
+}
+
 /** Changes an answer: another option, a reason, and what the change will do */
 export function ChangeForm(props: {
   decision: Decision;
@@ -78,14 +99,13 @@ export function ChangeForm(props: {
 }): JSX.Element {
   const [picked, setPicked] = createSignal<string | null>(null);
   const name = () => `change ${props.decision.id}`;
-
   const close = () => {
     clearDraft(name());
     props.onClose();
   };
   return (
     <div class={form}>
-      <div class={label}>Pick the new answer</div>
+      <FormTitle />
       <NewAnswer
         decision={props.decision}
         picked={picked()}
@@ -93,12 +113,14 @@ export function ChangeForm(props: {
           setPicked(choice);
         }}
       />
-      <DraftBox
-        name={name()}
-        label="Why you changed it"
-        placeholder="Why the change? The worker reads this."
-      />
-      <WhatHappens isOver={props.isOver} ticket={props.decision.ticket} />
+      <div class={reason}>
+        <DraftBox
+          name={name()}
+          label="Why you changed it"
+          placeholder="Why the change? The worker reads this."
+        />
+        <WhatHappens isOver={props.isOver} ticket={props.decision.ticket} />
+      </div>
       <div class={actions}>
         <Button
           class={btnMain}
@@ -109,7 +131,7 @@ export function ChangeForm(props: {
         >
           {sendText(picked(), props.isOver, props.decision.ticket)}
         </Button>
-        <Button class={btnQuiet} onClick={close}>
+        <Button class={btn} onClick={close}>
           Keep my answer
         </Button>
       </div>

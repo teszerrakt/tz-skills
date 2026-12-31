@@ -1,0 +1,27 @@
+namespace ship_ui
+
+test "a choice and typed words come back together" {
+    assert parse_answer("choice: Yes\r\ntext: only on mobile\r\n") == .Choice { choice: "Yes", note: "only on mobile" }
+}
+
+test "typed words alone are an answer" {
+    assert parse_answer("text: neither\n") == .Choice { choice: "", note: "neither" }
+}
+
+test "open and later pass through" {
+    assert parse_answer("open\n") == .Open
+    assert parse_answer("later\n") == .Later
+}
+
+test "nothing printed, as from a killed program, is a timeout" {
+    assert parse_answer("") == .Timeout
+}
+
+test "the spec names its kind and theme beside its fields" {
+    let toast = Toast.Stop { shows: EventToast {
+        tag: "T-1", state: "stopped", time: "13:10", title: "A check failed", body: "lint", action: "Open",
+    } }
+    let spec = r#"{"kind":"stop","tag":"T-1","state":"stopped","time":"13:10","title":"A check failed","body":"lint","action":"Open","theme":"dark"}"#
+    assert spec_text(toast, .Dark) == spec
+    assert std.json.decode<Toast>(spec)? == toast
+}

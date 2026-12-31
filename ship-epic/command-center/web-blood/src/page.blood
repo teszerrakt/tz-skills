@@ -1,0 +1,123 @@
+// The whole page, and the few calls the browser makes into it. host.js is the other side of them.
+namespace page
+
+priv fn notice(tone: Tone, shape: Shape, role: str, text: html.Html, act: html.Html) -> html.Html {
+    html"<div class='arriving notice' ${html.attr_if("role", role, !role.is_empty())} data-key='notice-${word(tone)}'><span class='tone-${word(tone)}'>${mark(shape, 20)}</span><span class='notice-text'>$text</span>$act</div>"
+}
+
+/// Says when a past run is on screen, what was just answered, and what went wrong until the user closes it.
+priv fn notices(a: App) -> html.Html {
+    let past = html""
+    if a.past is .Some(run) {
+        let text = html"You are looking at <b class='notice-name'>${run.id}</b>, a past run. Nothing here can be changed."
+        past = notice(.Run, .Clock, "", text, button("btn notice-button", "live", "", "Back to live run"))
+    }
+    // One click answers, so one click has to undo it.
+    let sent = html""
+    if a.live is .Some(live) && live.decisions.find_index({ d => d.id == a.answered }) is .Some(at) {
+        let d = live.decisions[at]
+        let who = if d.ticket == ORCHESTRATOR_TICKET { "The orchestrator" } else { d.ticket.clone() }
+        let text = html"$who got your answer: <b class='notice-name'>${d.choice}</b>"
+        sent = notice(.Ok, .Check, "status", text, button("btn notice-button", "change", d.id, "Change"))
+    }
+    let problem = if a.problem.is_empty() { html"" } else {
+        notice(.Bad, .Alert, "alert", html"${a.problem}", button("btn notice-button", "dismiss", "", "Close"))
+    }
+    html"$past$sent$problem"
+}
+
+priv fn panel(a: App, s: State, all: Vec<Ticket>) -> html.Html {
+    if all.find_index({ t => t.id == a.open_ticket }) is .Some(at) { return story(a, s, all[at]) }
+    let tab = a.tab()
+    let content = match tab {
+        .Inbox => inbox(a, s, all),
+        .Decisions => decisions(a, s),
+        .Findings => findings(s, all),
+        .Merge => merges(a, s, all),
+        .Run => return html"",
+    }
+    html"<div class='middle-panel' role='tabpanel' id='panel' data-key='panel-${word(tab)}' data-side='${word(a.side)}' aria-labelledby='tab-${word(tab)}'>$content</div>"
+}
+
+/// The run beside what the picked tab holds, or one of the two at a time on a phone.
+priv fn columns(a: App, s: State, all: Vec<Ticket>) -> html.Html {
+    let is_run = a.is_run_only()
+    html"""
+        <div class='columns'>
+            <aside class='scroller rail ${if is_run { "" } else { "aside" }}' aria-label='The run and its tickets'>${run_panel(a, s, all)}</aside>
+            <main class='scroller main ${if is_run { "aside" } else { "" }}'>${notices(a)}${panel(a, s, all)}</main>
+        </div>
+        """
+}
+
+pub fn App.render(a: App) -> str {
+    let page = match a.past {
+        .Some(past) => frame(a, past.state),
+        .None => match a.live { .Some(live) => frame(a, live), .None => html"<div class='page'>${header(a, .None, [])}</div>" },
+    }
+    page.into_str()
+}
+
+priv fn frame(a: App, s: State) -> html.Html {
+    let all = tickets(s)
+    html"<div class='page'>${header(a, .Some(s.clone()), all)}${columns(a, s, all)}</div>"
+}
+
+/// The page as the browser holds it, with the text it reads next.
+priv struct Page { app: App, out: str = "" }
+
+@export("open_page")
+pub fn open_page() -> u64 { std.hot.box_new<Page>(Page { app: App {} }) }
+
+/// Something happened in the browser. False when Blood cannot read it.
+@export("tell_page")
+pub fn tell_page(handle: u64, data: [u8]) -> bool {
+    let .Some(p) = std.hot.try_box_take<Page>(handle) else { return false }
+    defer { std.hot.box_put<Page>(handle, move p) }
+    let event: Event = std.json.decode(std.text.from_utf8_lossy(data)) ?? { return false }
+    p.app.on(event)
+    true
+}
+
+/// A longer reply from the server: "live" and "past" are states, "runs" is the list. `name` holds what it is, a line break, and its id.
+@export("give_page")
+pub fn give_page(handle: u64, name: [u8], data: [u8]) -> bool {
+    let .Some(p) = std.hot.try_box_take<Page>(handle) else { return false }
+    defer { std.hot.box_put<Page>(handle, move p) }
+    let parts = std.text.from_utf8_lossy(name).split("\n")
+    let text = std.text.from_utf8_lossy(data)
+    match parts[0] {
+        "live" => p.app.take_state(std.json.decode(text) ?? { return false })
+        "runs" => { p.app.runs = std.json.decode(text) ?? { return false } }
+        "past" => p.app.take_past(parts[1], std.json.decode(text) ?? { return false })
+        _ => { return false }
+    }
+    true
+}
+
+/// Writes the page's HTML and returns its length in bytes. `read_page` copies it out.
+@export("draw_page")
+pub fn draw_page(handle: u64) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Page>(handle) else { return 0 }
+    defer { std.hot.box_put<Page>(handle, move p) }
+    p.out = p.app.render()
+    p.out.len().to_u32()
+}
+
+/// Writes what the browser has to do as JSON, and returns its length in bytes.
+@export("list_effects")
+pub fn list_effects(handle: u64) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Page>(handle) else { return 0 }
+    defer { std.hot.box_put<Page>(handle, move p) }
+    p.out = std.json.encode(p.app.take_effects())
+    p.out.len().to_u32()
+}
+
+@export("read_page")
+pub fn read_page(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Page>(handle) else { return 0 }
+    defer { std.hot.box_put<Page>(handle, move p) }
+    let length = std.num.min(p.out.len(), out.len())
+    for i in 0..length { out[i] = p.out.byte(i) }
+    length.to_u32()
+}

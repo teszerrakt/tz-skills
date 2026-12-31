@@ -1,0 +1,40 @@
+namespace ship_ui
+
+priv fn decided(mut state: State, ticket: str) -> str needs { std.sys.Clock, std.sys.Random } fails { Refusal, std.json.Bad } {
+    let id = ask(mut state, body("{\"ticket\": \"$ticket\", \"question\": \"Go?\", \"options\": [\"Yes\", \"No\"]}")?)?
+    let _ = answer_from_request(mut state, id, body(r#"{"choice": "Yes"}"#)?)?
+    id
+}
+
+test "a running worker hears about the change at its next status" {
+    provide { std.sys.Host } {
+        let state = State {}
+        let id = decided(mut state, "T-1")?
+        let _ = revise(mut state, id, body(r#"{"choice": "No", "note": "too slow"}"#)?)?
+
+        let heard = (record_status(mut state, body(r#"{"ticket": "T-1", "step": "3/12"}"#)?)?).revisions
+        std.test.assert_eq("heard", "${heard[0].was} ${heard[0].choice} ${heard[0].note}", "Yes No too slow")
+        assert state.decisions[0].delivery is .Some(.Read)
+        assert state.outbox.is_empty()
+    }
+}
+
+test "a change nobody will read becomes a follow-up" {
+    provide { std.sys.Host } {
+        let state = State {}
+        let id = decided(mut state, "")?
+        let decision = revise(mut state, id, body(r#"{"choice": "No"}"#)?)?
+        assert decision.delivery is .Some(.FollowUp)
+        let sentence = r#"Changed answer after the work was done. "Go?" was "Yes", now "No"."#
+        std.test.assert_eq("sentence", state.follow_ups[0].sentence, sentence)
+    }
+}
+
+test "the same answer again is refused" {
+    provide { std.sys.Host } {
+        let state = State {}
+        let id = decided(mut state, "T-1")?
+        assert (try revise(mut state, id, body(r#"{"choice": "Yes"}"#)?)) is .Err(_)
+        assert state.decisions[0].history.is_empty()
+    }
+}

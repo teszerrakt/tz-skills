@@ -1,0 +1,46 @@
+namespace ship_ui
+
+fn decimals_toast() -> Toast {
+    let options: Vec<Choice> = [
+        Choice { label: "No", detail: "reads 82.850.000", exhibit: Exhibit {} },
+        Choice { label: "Yes", detail: "reads 82.850.000,00", exhibit: Exhibit {} },
+    ]
+    .Question { shows: QuestionToast {
+        tag: "TRA-12", state: "waiting for you", time: "13:10", title: "Show decimals on rupiah amounts?",
+        options, recommended: 1, because: "the ticket says 0 decimals", more: 2,
+    } }
+}
+
+fn failed_check(body: str) -> EventToast {
+    EventToast {
+        tag: "TRA-12", state: "stopped", time: "13:10", title: "A check failed", body: body.clone(), action: "Open in command center",
+    }
+}
+
+fn has_sound(arguments: Vec<str>) -> bool { arguments.find_index({ a => a.contains("sound-name") }) is .Some(_) }
+
+test "a question lists each option once as a button, with the recommended one marked" {
+    let card = notification_of(decimals_toast())
+    assert [label.clone() for (_, label) in card.actions] == ["No", "✨ Yes", "Open"]
+    assert card.summary == "Show decimals on rupiah amounts?"
+    assert card.body == "TRA-12 · waiting for you\nAsked because: the ticket says 0 decimals\n2 more waiting"
+}
+
+test "a question stays up and sounds, while good news passes quietly" {
+    let asked = notification_of(decimals_toast()).notify_send_arguments()
+    assert asked.contains("--urgency=critical") && asked.contains("--expire-time=300000") && has_sound(asked)
+    let good = notification_of(.Good { shows: failed_check("") }).notify_send_arguments()
+    assert good.contains("--urgency=normal") && good.contains("--expire-time=8000") && !has_sound(good)
+}
+
+test "markup in the body is escaped, so a label like <Total> survives" {
+    let arguments = notification_of(.Stop { shows: failed_check("the <Total> row & tax") }).notify_send_arguments()
+    assert arguments[arguments.len() - 1] == "TRA-12 · stopped\nthe &lt;Total&gt; row &amp; tax"
+}
+
+test "a click becomes the same line the card prints" {
+    assert answer_line(decimals_toast(), "option-1") == .Some("choice: Yes")
+    assert answer_line(decimals_toast(), "default") == .Some("open")
+    assert answer_line(.Stop { shows: failed_check("") }, "open") == .Some("open")
+    assert answer_line(decimals_toast(), "") is .None
+}

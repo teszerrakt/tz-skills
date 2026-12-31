@@ -1,0 +1,48 @@
+namespace ship_ui
+
+priv fn epic() -> State {
+    let state = State { run: .Some(Run { id: "epic-1" }) }
+    state.workers.insert("TRA-1", Worker { ticket: "TRA-1" })
+    state
+}
+
+priv fn agent(name: str, id: str, started_at: f64) -> Agent {
+    Agent { id: .Some(id.clone()), name: .Some(name.clone()), started_at: .Some(started_at) }
+}
+
+test "a session is matched by name and the newer one wins" {
+    let agents: Vec<Agent> = [agent("tra-1", "new", 2.0), agent("TRA-1", "old", 1.0), agent("EPIC-1 lead", "lead", 1.0), agent("else", "x", 1.0)]
+    let found = matched_sessions(epic(), agents)
+    assert found.len() == 2
+    std.test.assert_eq("ids", "${(found.get("TRA-1")?).id} ${(found.get(ORCHESTRATOR)?).id}", "new lead")
+}
+
+test "a session no longer listed is gone" {
+    let state = epic()
+    state.sessions = matched_sessions(state, [agent("TRA-1", "a", 1.0)])
+    std.test.assert_eq("status", (matched_sessions(state, []).get("TRA-1")?).status, "gone")
+}
+
+test "a list from claude agents is read whichever kind of session it is" {
+    let agents: Vec<Agent> = std.json.decode(
+        r#"[{"id":"a","sessionId":"b","name":"TRA-1","state":"working","startedAt":1766000000000,"pid":7},{"name":null}]"#,
+    )?
+    let session = matched_sessions(epic(), agents).get("TRA-1")?
+    std.test.assert_eq("session", "${session.id} ${session.session_id} ${session.status}", "a b working")
+}
+
+test "a profile folder that does not exist is refused" {
+    provide { std.sys.MemFs, std.sys.SystemEnv } {
+        std.sys.Fs.make_dir_all("/here")?
+        let state = State {}
+        set_profiles(mut state, body(r#"{"f": ["/here", "/here", "  "]}"#)?.list("f"))?
+        assert state.profiles.len() == 1
+        assert (try set_profiles(mut state, body(r#"{"f": ["/here", "/no/such/folder"]}"#)?.list("f"))) is .Err(_)
+        assert state.profiles.len() == 1
+    }
+}
+
+test "a profile claude prints itself is ignored, whatever its shape" {
+    let agents: Vec<Agent> = std.json.decode(r#"[{"id":"a","name":"TRA-1","profile":{"n":1}}]"#)?
+    std.test.assert_eq("profile", (matched_sessions(epic(), agents).get("TRA-1")?).profile, "")
+}

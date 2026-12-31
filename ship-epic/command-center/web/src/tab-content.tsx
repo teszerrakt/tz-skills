@@ -4,10 +4,10 @@ import { Decisions } from "./decisions";
 import { Findings } from "./findings";
 import { Inbox } from "./inbox";
 import { MergeOrder } from "./merge-order";
-import type { Tab } from "./store/view";
+import type { TABS } from "./store/view";
 import type { State } from "./wire";
 
-export function TabContent(props: { tab: Tab; state: State }): JSX.Element {
+export function TabContent(props: { tab: (typeof TABS)[number]; state: State }): JSX.Element {
   return (
     <Switch>
       <Match when={props.tab === "inbox"}>

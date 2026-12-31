@@ -17,6 +17,7 @@ mod refusal;
 mod runs;
 mod server;
 mod sessions;
+mod settings;
 mod state;
 mod store;
 mod time;

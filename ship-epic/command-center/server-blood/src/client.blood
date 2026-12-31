@@ -1,0 +1,306 @@
+// The commands sessions and the orchestrator run. Each calls the server, starting it when nothing answers yet.
+namespace ship_ui
+
+pub const COMMANDS: [str; 11] =
+    ["ask", "status", "run", "followup", "watch", "questions", "answer", "revise", "finding", "profiles", "open"]
+
+priv const START_ATTEMPTS: u64 = 20
+priv const START_PAUSE_MS: i64 = 250
+priv const RETRY_PAUSE_MS: i64 = 2_000
+priv const DEFAULT_WATCH_SECONDS: f64 = 30.0
+priv const LONGEST_WATCH_SECONDS: f64 = 1_000_000_000.0
+
+/// Every --name value pair. --option may repeat, so its values are kept apart, in order.
+pub struct Flags {
+    named: Map<str, str> = Map.new(),
+    options: Vec<str> = [],
+}
+
+pub fn Flags.parse(arguments: [str]) -> Flags {
+    let flags = Flags {}
+    let at: u64 = 0
+    while at + 1 < arguments.len() {
+        let name = arguments[at].strip_prefix("--") ?? arguments[at].clone()
+        let value = arguments[at + 1].clone()
+        if name == "option" { flags.options.push(value) } else { flags.named.insert(name, value) }
+        at += 2
+    }
+    flags
+}
+
+/// The flag's value, or empty.
+pub fn Flags.get(f: Flags, name: str) -> str { f.named.lookup(name) ?? "" }
+
+priv fn Flags.required(f: Flags, name: str) -> str fails { Refusal } {
+    let value = f.get(name)
+    if value.is_empty() { fail bad_request("--$name is required") }
+    value
+}
+
+/// A flag as JSON: its value, or null when it was not given.
+priv fn Flags.json(f: Flags, name: str) -> std.json.Value {
+    match f.named.get_view(name) { .Some(value) => .Str { value: value.to_owned() }, .None => .Null }
+}
+
+priv fn json_of<T: std.Json>(value: T) -> std.json.Value { std.json.decode(std.json.encode(value)) ?? .Null }
+
+priv fn object_of(pairs: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let object = std.json.object()
+    for (name, value) in pairs { object.push(name, value.clone()) }
+    std.json.ObjectBuilder.finish(move object)
+}
+
+pub fn run_command(command: str, arguments: [str], config: Config)
+    needs { System, http.Client } fails { Refusal }
+{
+    config.ensure_server()?
+    let flags = Flags.parse(arguments)
+    match command {
+        "ask" => config.ask_and_wait(flags)?,
+        "status" => config.send_status(flags)?,
+        "run" => config.send_run(flags)?,
+        "followup" => config.post_flags("/api/followups", flags)?,
+        "watch" => config.watch(flags)?,
+        "questions" => config.print_questions()?,
+        "answer" => config.send_answer(flags)?,
+        "revise" => config.send_revision(flags)?,
+        "finding" => config.post_flags("/api/findings", flags)?,
+        "profiles" => config.profiles(flags)?,
+        "open" => {
+            open_url(config.origin())
+            print_line(config.origin())
+        }
+        _ => fail bad_request("no command $command"),
+    }
+}
+
+priv fn pause(milliseconds: i64) needs { std.sys.Clock } { std.time.sleep(std.time.millis(milliseconds)) }
+
+/// The first command that needs the server starts it.
+priv fn Config.ensure_server(c: Config) needs { System, http.Client } fails { Refusal } {
+    if c.server_is_up() { return }
+    try {
+        let server = std.sys.command(std.sys.Process.self_path()?)
+        server.args = ["serve"]
+        launch_detached(server)?
+    } catch {
+        std.sys.IoError { kind, .. } => { fail broken("could not start the command center: ${kind.message()}") }
+    }
+    for _ in 0..START_ATTEMPTS {
+        pause(START_PAUSE_MS)
+        if c.server_is_up() { return }
+    }
+    fail broken("command center did not start on ${c.origin()}")
+}
+
+priv fn Config.server_is_up(c: Config) -> bool needs { http.Client } {
+    match (try http.Client.execute(http.ClientRequest.get("${c.origin()}/api/state").with_max_response_bytes(std.u64.MAX))) {
+        .Ok(response) => response.is_ok(),
+        .Err(_) => false,
+    }
+}
+
+priv fn Config.get(c: Config, path: str) -> std.json.Value needs { http.Client } fails { Refusal } {
+    read_reply(http.ClientRequest.get("${c.origin()}$path"))?
+}
+
+priv fn Config.post(c: Config, path: str, body: std.json.Value) -> std.json.Value needs { http.Client } fails { Refusal } {
+    read_reply(http.ClientRequest.post("${c.origin()}$path").with_json(body))?
+}
+
+/// The reply's body, or the server's own error message.
+priv fn read_reply(move request: http.ClientRequest) -> std.json.Value needs { http.Client } fails { Refusal } {
+    // A state can outgrow the default limit of a long run, and it comes from this machine.
+    let response = http.Client.execute(request.with_max_response_bytes(std.u64.MAX)) catch {
+        problem => { fail broken(problem.describe()) }
+    }
+    let reply = std.json.Value.parse_bytes(response.bytes()) catch {
+        std.json.Bad { .. } => { fail broken("the server's reply is not JSON") }
+    }
+    if response.is_ok() { return reply }
+    let message = match reply.get_view("error") { .Some(error) => error.as_str() ?? "", .None => "" }
+    fail Refusal { status: response.status, message: if message.is_empty() { "the server refused it" } else { message } }
+}
+
+/// The state, or part of it, in its own type.
+priv fn typed<T: std.Json>(reply: std.json.Value) -> T fails { Refusal } {
+    std.json.decode(reply.encode()) catch { bad => { fail broken("could not read the server's reply: ${json_problem(bad)}") } }
+}
+
+priv fn Config.state(c: Config) -> State needs { http.Client } fails { Refusal } { typed<State>(c.get("/api/state")?)? }
+
+priv fn Config.post_flags(c: Config, path: str, flags: Flags) needs { std.sys.Stdio, http.Client, std.sys.Process } fails { Refusal } {
+    let _ = c.post(path, json_of(flags.named))?
+    print_line("ok")
+}
+
+priv fn Config.ask_and_wait(c: Config, flags: Flags) needs { System, http.Client } fails { Refusal } {
+    let file = flags.get("card")
+    let card: std.json.Value = if file.is_empty() { .Null } else { c.card(file)? }
+    let asked = c.post("/api/questions", object_of([
+        ("ticket", flags.json("ticket")),
+        ("run", flags.json("run")),
+        ("card", card),
+        ("question", flags.json("question")),
+        ("options", json_of(flags.options)),
+        ("recommended", std.json.Value.from_i64(std.num.parse_i64(flags.get("recommended")) ?? -1)),
+        ("because", flags.json("because")),
+        ("example", flags.json("example")),
+    ]))?
+    let id = match asked.get_view("id") { .Some(id) => id.as_str() ?? "", .None => "" }
+    if id.is_empty() { fail broken("the server gave no question id") }
+    std.sys.Stdio.eprintln("asked $id, waiting at ${c.origin()}/#$id")
+
+    let answer = c.wait_for_answer(id)?
+    if !answer.choice.is_empty() { print_line("choice: ${answer.choice}") }
+    if !answer.note.is_empty() { print_line("text: ${answer.note}") }
+    if answer.via == .Orchestrator { print_line("by: orchestrator\ndecision: ${answer.dn ?? ""}") }
+}
+
+/// The card in this file, its pictures copied to where the server shows them.
+priv fn Config.card(c: Config, file: str) -> std.json.Value needs { std.sys.Fs, std.sys.Random } fails { Refusal } {
+    let card = json_file(file)?
+    if card.is_array() { fail bad_request("$file holds a list: ask one question per call") }
+    let folder = std.path.parent_in(std.path.host_flavor(), file) ?? ""
+    keep_pictures(card, folder, c.pictures_dir())?
+}
+
+priv fn json_file(file: str) -> std.json.Value needs { std.sys.Fs } fails { Refusal } {
+    let text = read_file(file)?
+    std.json.Value.parse(text) catch { std.json.Bad { .. } => { fail bad_request("$file is not JSON") } }
+}
+
+/// Asks again until answered: each request waits 25 s, and the server may restart in between.
+priv fn Config.wait_for_answer(c: Config, id: str) -> Answer needs { System, http.Client } fails { Refusal } {
+    loop {
+        let reply = try {
+            c.ensure_server()?
+            c.get("/api/questions/$id/wait")?
+        } catch {
+            Refusal { status: 404, message, .. } => { fail not_found(message) }
+            Refusal { .. } => {
+                pause(RETRY_PAUSE_MS)
+                continue
+            }
+        }
+        if !(reply.get_view("pending") is .Some(_)) { return typed<Answer>(reply)? }
+    }
+}
+
+priv fn Config.send_status(c: Config, flags: Flags) needs { std.sys.Stdio, http.Client, std.sys.Process } fails { Refusal } {
+    let reply = c.post("/api/status", json_of(flags.named))?
+    print_line("ok")
+    let revisions: Vec<Revision> = match reply.get_view("revisions") { .Some(list) => typed<Vec<Revision>>(list)?, .None => [] }
+    for revision in revisions {
+        let note = if revision.note.is_empty() { "" } else { ". Note: ${revision.note}" }
+        print_line("revised: \"${revision.question}\" was \"${revision.was}\", now \"${revision.choice}\"$note")
+    }
+}
+
+priv fn Config.send_run(c: Config, flags: Flags) needs { std.sys.Fs, std.sys.Stdio, http.Client, std.sys.Process } fails { Refusal } {
+    let _ = c.post("/api/run", json_file(flags.required("file")?)?)?
+    print_line("ok")
+}
+
+/// Runs until killed, printing each thing to act on once. Meant for a background monitor.
+priv fn Config.watch(c: Config, flags: Flags) needs { System, http.Client } fails { Refusal } {
+    let given = flags.get("every")
+    let every = if given.is_empty() { DEFAULT_WATCH_SECONDS } else { std.num.parse_f64(given) ?? -1.0 }
+    if !(every >= 0.0 && every <= LONGEST_WATCH_SECONDS) { fail bad_request("--every takes a number of seconds") }
+    let printed: Set<str> = Set.new()
+    while true {
+        // On an error the server is starting again, and the next pass reads it.
+        let items: Vec<Item> = try {
+            c.ensure_server()?
+            typed<Vec<Item>>(c.get("/api/attention")?)?
+        } catch { Refusal { .. } => [] }
+        for item in items {
+            if printed.insert(item.key.clone()) { print_line(item.line) }
+        }
+        std.time.sleep(std.time.nanos((every * 1_000_000_000.0).to_u64()))
+    }
+}
+
+priv fn Config.print_questions(c: Config) needs { std.sys.Stdio, http.Client, std.sys.Process } fails { Refusal } {
+    for question in c.state()?.questions {
+        if question.is_open() { print_line(std.text.join(c.question_lines(question), "\n")) }
+    }
+}
+
+pub fn Config.question_lines(c: Config, question: Question) -> Vec<str> {
+    let lines: Vec<str> = ["${question.id} ${question.ticket}: ${question.question}"]
+    if !question.why.is_empty() { lines.push("  why: ${question.why}") }
+    for source in question.sources {
+        let note = if source.note.is_empty() { "" } else { " (${source.note})" }
+        lines.push("  source: ${source.title}, ${source.from}: ${c.in_words(source.exhibit)}$note")
+    }
+    for i in 0..question.options.len() {
+        let option: view Choice = question.options[i]
+        let marker = if i.to_i64() == question.recommended { "*" } else { "-" }
+        let detail = if option.detail.is_empty() { "" } else { " | ${option.detail}" }
+        lines.push("  $marker ${option.label}$detail")
+    }
+    if !question.because.is_empty() { lines.push("  because: ${question.because}") }
+    match question.passed {
+        .Some(passed) => lines.push("  passed on: waiting for the ${passed.to}"),
+        .None => if !question.owner.is_empty() { lines.push("  owner: the ${question.owner}") },
+    }
+    lines
+}
+
+/// What a source shows, for a reader with no screen: a picture is the path of its file.
+priv fn Config.in_words(c: Config, exhibit: Exhibit) -> str {
+    if exhibit.image is .Some(address) {
+        let name = std.path.file_name_in(.Posix, address) ?? ""
+        return "${c.pictures_dir()}/$name"
+    }
+    if exhibit.json is .Some(value) { return value.encode() }
+    if exhibit.table is .Some(rows) { return std.text.join([std.text.join(row, " | ") for row in rows], " / ") }
+    for words in [exhibit.quote.clone(), exhibit.code.clone(), exhibit.diff.clone(), exhibit.html.clone()] {
+        if words is .Some(text) { return text.clone() }
+    }
+    ""
+}
+
+priv fn Config.send_answer(c: Config, flags: Flags) needs { std.sys.Stdio, http.Client, std.sys.Process } fails { Refusal } {
+    if flags.get("as") != "orchestrator" {
+        fail bad_request("answer is for the orchestrator alone: pass --as orchestrator. The user answers on the page.")
+    }
+    let id = flags.required("id")?
+    let reply = c.post("/api/questions/$id/answer", object_of([
+        ("choice", flags.json("choice")),
+        ("note", flags.json("note")),
+        ("as", .Str { value: "orchestrator" }),
+    ]))?
+    let answer = typed<Answer>(reply)?
+    print_line("ok ${if answer.choice.is_empty() { answer.note } else { answer.choice }}")
+}
+
+priv fn Config.send_revision(c: Config, flags: Flags) needs { std.sys.Stdio, http.Client, std.sys.Process } fails { Refusal } {
+    let decisions = c.state()?.decisions
+    let name = flags.required("decision")?
+    let .Some(at) = decision_index(decisions, name, flags.get("run")) else { fail not_found("no decision $name") }
+    let id = decisions[at].id.clone()
+    let _ = c.post("/api/decisions/$id/revise", object_of([("choice", flags.json("choice")), ("note", flags.json("note"))]))?
+    print_line("ok ${decisions[at].dn ?? id} is now ${flags.get("choice")}")
+}
+
+priv fn Config.profiles(c: Config, flags: Flags) needs { std.sys.Stdio, http.Client, std.sys.Process } fails { Refusal } {
+    // An empty --set clears the list, so it is told apart from no --set.
+    if flags.named.contains("set") {
+        let _ = c.post("/api/settings", object_of([("profiles", json_of(flags.get("set").split(",")))]))?
+    }
+    let profiles = c.state()?.profiles
+    print_line(if profiles.is_empty() {
+        "none set: sessions are read from the profile the server started under"
+    } else {
+        std.text.join(profiles, "\n")
+    })
+}
+
+/// A decision by its number (D3) within a run, or by its id. An empty run is any run.
+pub fn decision_index(decisions: Vec<Decision>, name: str, run: str) -> Option<u64> {
+    let numbered = decisions.find_index({ decision => (decision.dn ?? "") == name && (run.is_empty() || decision.run == run) })
+    if numbered is .Some(_) { return numbered }
+    decisions.find_index({ decision => decision.id == name })
+}

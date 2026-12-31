@@ -1,182 +1,173 @@
-import { style, styleVariants } from "@vanilla-extract/css";
+import { keyframes, style } from "@vanilla-extract/css";
+import { FORCED, FORCED_EDGE, STACKED } from "../breakpoint";
+import { SETTLE } from "../motion";
+import { PAD, PAD_STACKED, SHEET, TILE } from "../shape";
 import { vars } from "../theme.css";
 
-const INLINE = "inline-flex";
+const arrive = keyframes({ from: { opacity: 0, transform: "scale(.985)" } });
+/** A sheet that has just taken its place. Its top stays put, since a link may be scrolling to it */
+export const arriving = style({
+  transformOrigin: "50% 0",
+  animation: `${arrive} ${SETTLE} backwards`,
+});
 
-export const mono = style({ fontFamily: vars.mono, fontSize: 12, color: vars.dim });
-export const codeText = style({ fontFamily: vars.mono, fontSize: "0.93em" });
-/** Text beside an icon */
-export const withIcon = style({ display: INLINE, alignItems: "center", gap: 5 });
+/** For paths and commands */
+export const mono = style({
+  fontFamily: vars.mono,
+  fontSize: 12.5,
+  letterSpacing: 0,
+  color: vars.dim,
+});
+/** A ticket's or a finding's id. Digits of one width would also widen its hyphen */
+export const idText = style({ fontWeight: 500, letterSpacing: 0, whiteSpace: "nowrap" });
+export const whole = style({ whiteSpace: "nowrap" });
+export const small = style({ fontSize: 13, lineHeight: 1.45, letterSpacing: 0, color: vars.dim });
+export const codeText = style({ fontFamily: vars.mono, fontSize: "0.93em", letterSpacing: 0 });
 export const iconFixed = style({ display: "block", flex: "none" });
+/** One of the two stands where the other did, by what the control around them says */
+export const whenIdle = style({
+  selectors: { ":is([data-selected], [data-checked]) &": { display: "none" } },
+});
+export const whenPicked = style({
+  selectors: { ":not([data-selected], [data-checked]) > &": { display: "none" } },
+});
 export const summary = style({ color: vars.soft });
 export const inkText = style({ color: vars.ink });
 export const grow = style({ flex: 1 });
 export const heading = style({
   margin: 0,
-  fontSize: 24,
-  lineHeight: 1.2,
-  fontWeight: 600,
-  letterSpacing: "-.025em",
+  fontSize: 28,
+  lineHeight: 1.14,
+  fontWeight: 700,
+  letterSpacing: "-.022em",
+  textWrap: "balance",
+  "@media": { [STACKED]: { fontSize: 25 } },
 });
-
 /** The small heading over a group */
 export const label = style({
-  display: "flex",
-  alignItems: "center",
-  gap: 8,
-  fontSize: 13,
-  fontWeight: 500,
-  color: vars.dim,
-});
-export const stack = style({ display: "flex", flexDirection: "column", gap: 10 });
-export const stackTight = style([stack, { gap: 6 }]);
-/** One line of small facts that wraps */
-export const facts = style({ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10 });
-
-export const card = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: 14,
-  padding: "20px 22px",
-  background: vars.panel,
-  border: `1px solid ${vars.line}`,
-  borderRadius: 8,
-});
-/** A card that waits for the user */
-export const cardForYou = style([card, { borderTop: `2px solid ${vars.you}` }]);
-export const row = style([card, { gap: 12, padding: "16px 20px" }]);
-export const rowText = style({ flex: 1, minWidth: 0 });
-export const rowTitle = style({ fontWeight: 500 });
-
-export const btn = style({
-  display: INLINE,
-  alignItems: "center",
-  justifyContent: "center",
-  gap: 7,
-  minHeight: 44,
-  padding: "0 16px",
-  border: `1px solid ${vars.line}`,
-  borderRadius: 6,
-  background: "transparent",
+  margin: 0,
+  fontSize: 15,
+  lineHeight: 1.4,
+  fontWeight: 700,
+  letterSpacing: "-.008em",
   color: vars.ink,
-  fontWeight: 500,
-  whiteSpace: "nowrap",
-  cursor: "pointer",
-  ":hover": { borderColor: vars.ink },
 });
-export const btnMain = style([
-  btn,
+/** The heading of one part of a tab, on the ground between two sheets */
+export const section = style({
+  padding: `4px ${PAD}px 0`,
+  selectors: { "&:not(:first-child)": { paddingTop: 24 } },
+  "@media": { [STACKED]: { padding: `4px ${PAD_STACKED}px 0` } },
+});
+export const sectionTitle = style({
+  margin: 0,
+  fontSize: 21,
+  lineHeight: 1.3,
+  fontWeight: 700,
+  letterSpacing: "-.018em",
+});
+export const sectionCount = style({ color: vars.dim, fontWeight: 500 });
+export const stack = style({ display: "flex", flexDirection: "column", gap: 10 });
+/** One line of small facts that wraps */
+export const facts = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: "4px 10px",
+  /** Two links side by side each reach past their words, so a phone keeps them apart */
+  "@media": { [STACKED]: { selectors: { "&:has(a + a)": { columnGap: 16 } } } },
+});
+
+const surface = style({
+  background: vars.panel,
+  borderRadius: SHEET,
+  boxShadow: `0 0 0 1px ${vars.edge}, 0 1px 2px ${vars.near}`,
+  "@media": { [FORCED]: { border: FORCED_EDGE } },
+});
+export const card = style([
+  surface,
   {
-    background: vars.ink,
-    borderColor: vars.ink,
-    color: vars.onInk,
-    fontWeight: 600,
-    selectors: {
-      "&:hover": { opacity: 0.88 },
-      "&[data-disabled]": {
-        background: "transparent",
-        borderColor: vars.line,
-        color: vars.dim,
-        cursor: "default",
-        opacity: 1,
-      },
-    },
+    display: "flex",
+    flexDirection: "column",
+    gap: 20,
+    padding: PAD,
+    "@media": { [STACKED]: { padding: `18px ${PAD_STACKED}px` } },
   },
 ]);
-export const btnQuiet = style([btn, { borderColor: "transparent", color: vars.soft }]);
-/** A quiet button inside a line of text */
-export const btnInline = style([btnQuiet, { minHeight: 28, padding: "0 8px" }]);
-
-export const textBox = style({
-  flex: 1,
-  minHeight: 44,
-  padding: "10px 12px",
-  resize: "vertical",
-  background: vars.bg,
-  color: vars.ink,
-  border: `1px solid ${vars.line}`,
-  borderRadius: 6,
-  "::placeholder": { color: vars.dim },
-});
-
-export const options = style({ display: "flex", flexDirection: "column", gap: 6 });
-export const option = style({
+/** A sheet that waits for the user stands nearer than the rest */
+export const cardForYou = style([
+  card,
+  {
+    boxShadow: `0 0 0 1px ${vars.edge}, 0 2px 4px ${vars.near}, 0 20px 44px -22px ${vars.far}`,
+  },
+]);
+/** What lies on a sheet: one tinted surface inside one hairline, its picture part of it */
+export const tile = style({
+  position: "relative",
   display: "flex",
-  alignItems: "center",
-  gap: 12,
-  width: "100%",
-  minHeight: 46,
-  fontWeight: 500,
-  padding: "8px 14px",
-  textAlign: "left",
-  background: vars.raised,
-  color: vars.ink,
-  border: `1px solid ${vars.line}`,
-  borderRadius: 6,
-  cursor: "pointer",
-  selectors: {
-    "&:hover": { borderColor: vars.ink, background: vars.hover },
-    "&[data-checked]": { borderColor: vars.ink, background: vars.hover, fontWeight: 600 },
+  flexDirection: "column",
+  minWidth: 0,
+  margin: 0,
+  overflow: "clip",
+  background: vars.well,
+  borderRadius: TILE,
+  /** Over the picture, which reaches the tile's edges */
+  "::after": {
+    content: "",
+    position: "absolute",
+    inset: 0,
+    border: `1px solid ${vars.edge}`,
+    borderRadius: "inherit",
+    pointerEvents: "none",
   },
 });
-export const optionName = style({ fontWeight: 500 });
+/** The end of a tile that is all picture, from edge to edge */
+export const flush = style({ display: "flex", flexDirection: "column", flex: 1, minWidth: 0 });
 
-const badgeBase = style({
-  display: INLINE,
-  alignItems: "center",
-  gap: 5,
-  padding: "5px 9px",
-  borderRadius: 999,
-  font: `600 11px/1 ${vars.mono}`,
-  letterSpacing: ".04em",
-  whiteSpace: "nowrap",
-});
-export const badge = styleVariants({
-  you: [badgeBase, { color: vars.you, background: vars.youGround }],
-  run: [badgeBase, { color: vars.run, background: vars.runGround }],
-});
-
-const statusBase = style({
-  display: INLINE,
-  alignItems: "center",
-  gap: 6,
-  font: `500 12px/1 ${vars.mono}`,
-  whiteSpace: "nowrap",
-});
-export const status = styleVariants({
-  ok: [statusBase, { color: vars.ok }],
-  run: [statusBase, { color: vars.run }],
-  bad: [statusBase, { color: vars.bad }],
-  wait: [statusBase, { color: vars.dim }],
-  you: [
-    statusBase,
-    {
-      padding: "4px 9px 4px 7px",
-      borderRadius: 999,
-      color: vars.you,
-      background: vars.youGround,
+/** Rows on one sheet. The line between two starts where their words start */
+export const rows = style([surface, { overflow: "clip" }]);
+export const row = style({
+  position: "relative",
+  padding: `18px ${PAD}px`,
+  selectors: {
+    "& + &::before": {
+      content: "",
+      position: "absolute",
+      inset: `0 ${PAD}px auto`,
+      height: 1,
+      background: vars.line,
     },
-  ],
+  },
+  "@media": {
+    [STACKED]: {
+      padding: `16px ${PAD_STACKED}px`,
+      selectors: { "& + &::before": { left: PAD_STACKED, right: PAD_STACKED } },
+    },
+  },
 });
-/** A tone's colour alone, for text that is no status */
-export const toneText = styleVariants({
-  ok: { color: vars.ok },
-  run: { color: vars.run },
-  bad: { color: vars.bad },
-  you: { color: vars.you },
-  wait: { color: vars.dim },
-  none: { color: vars.dim },
-});
+export const rowText = style({ flex: 1, minWidth: 0 });
+export const rowTitle = style({ fontWeight: 600, letterSpacing: "-.008em", textWrap: "pretty" });
 
+/** In the middle of all the room there is, which only a wide window's column knows by itself */
 export const empty = style({
-  padding: "36px 28px",
-  border: `1px dashed ${vars.line}`,
-  borderRadius: 8,
+  flex: 1,
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  padding: "24px 24px 32px",
+  textAlign: "center",
+  "@media": {
+    [STACKED]: {
+      minHeight: "calc(100dvh - 160px - env(safe-area-inset-top) - env(safe-area-inset-bottom))",
+    },
+  },
 });
 export const emptyTitle = style({
   display: "block",
-  marginBottom: 4,
-  fontSize: 20,
+  marginBottom: 6,
+  fontSize: 26,
+  lineHeight: 1.2,
   fontWeight: 700,
   letterSpacing: "-.02em",
 });
+export const emptyText = style({ maxWidth: 420, color: vars.soft, textWrap: "balance" });
