@@ -48,6 +48,10 @@ impl Config {
         self.data_dir.join("runs")
     }
 
+    pub fn pictures_dir(&self) -> PathBuf {
+        self.data_dir.join("pictures")
+    }
+
     /// Extra origins allowed to post, one per line, such as a `tailscale serve` address.
     pub fn origins_file(&self) -> PathBuf {
         self.data_dir.join("origins")

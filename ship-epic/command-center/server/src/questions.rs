@@ -2,9 +2,10 @@
 
 use serde_json::{Value, json};
 
+use crate::cards;
 use crate::fields::{Fields, cut};
 use crate::refusal::{Refusal, Result};
-use crate::state::{Answer, AnsweredVia, Choice, DecidedBy, Decision, Question, State, StopReason, Worker};
+use crate::state::{Answer, AnsweredVia, Choice, DecidedBy, Decision, Passed, Question, State, StopReason, Worker};
 use crate::store::short_id;
 use crate::time::now;
 
@@ -13,24 +14,10 @@ const MAX_OPTIONS: usize = 6;
 pub const ORCHESTRATOR_TICKET: &str = "RUN";
 
 pub fn ask(state: &mut State, body: &Fields) -> Result<Question> {
-    let text = body.text("question", 2000);
-    if text.is_empty() {
-        return Err(Refusal::bad_request("question is required"));
-    }
+    let asked = body.value("card").map_or_else(|| short_form(body), cards::question)?;
 
     let ticket = Some(body.text("ticket", 40)).filter(|ticket| !ticket.is_empty()).unwrap_or_else(|| ORCHESTRATOR_TICKET.to_owned());
-    let question = Question {
-        id: short_id(),
-        run: state.run_for(&ticket, body.text("run", 40)),
-        ticket,
-        question: text,
-        options: body.list("options").iter().take(MAX_OPTIONS).filter_map(choice).collect(),
-        recommended: body.whole_number("recommended").unwrap_or(-1),
-        because: body.text("because", 2000),
-        example: body.text("example", 6000),
-        asked_at: now(),
-        answer: None,
-    };
+    let question = Question { id: short_id(), run: state.run_for(&ticket, body.text("run", 40)), ticket, asked_at: now(), ..asked };
     state.questions.push(question.clone());
 
     if question.ticket != ORCHESTRATOR_TICKET {
@@ -43,16 +30,53 @@ pub fn ask(state: &mut State, body: &Fields) -> Result<Question> {
     Ok(question)
 }
 
+/// A question given as flags, for one that needs no card.
+fn short_form(body: &Fields) -> Result<Question> {
+    let question = body.text("question", 2000);
+    if question.is_empty() {
+        return Err(Refusal::bad_request("question is required"));
+    }
+    Ok(Question {
+        question,
+        options: body.list("options").iter().take(MAX_OPTIONS).filter_map(choice).collect(),
+        recommended: body.whole_number("recommended").unwrap_or(-1),
+        because: body.text("because", 2000),
+        example: body.text("example", 6000),
+        ..Question::default()
+    })
+}
+
 /// Each option arrives as "Label|what the user would see".
 fn choice(option: &Value) -> Option<Choice> {
     let text = cut(option, 400);
     let (label, detail) = text.split_once('|').unwrap_or((&text, ""));
     let label = label.trim();
-    (!label.is_empty()).then(|| Choice { label: label.to_owned(), detail: detail.trim().to_owned() })
+    (!label.is_empty()).then(|| Choice { label: label.to_owned(), detail: detail.trim().to_owned(), ..Choice::default() })
 }
 
 pub fn find<'a>(state: &'a State, id: &str) -> Result<&'a Question> {
     state.questions.iter().find(|question| question.id == id).ok_or_else(|| Refusal::not_found("no such question"))
+}
+
+/// Leaves the question open for the role that owns its answer. Its ticket goes on waiting, and the user picks once they know.
+pub fn pass(state: &mut State, id: &str) -> Result<Question> {
+    let question = find(state, id)?;
+    if let Some(answer) = &question.answer {
+        return Err(already_answered(answer));
+    }
+    if question.owner.is_empty() {
+        return Err(Refusal::bad_request("this question names nobody else to ask"));
+    }
+    let passed = Passed { to: question.owner.clone(), at: now() };
+    let question = Question { passed: Some(passed.clone()), ..question.clone() };
+    if let Some(asked) = state.questions.iter_mut().find(|asked| asked.id == id) {
+        asked.passed.clone_from(&question.passed);
+    }
+    if let Some(worker) = state.workers.get_mut(&question.ticket).filter(|worker| worker.stopped == Some(StopReason::Question)) {
+        worker.at = passed.at;
+    }
+    state.log_event(&question.ticket, "passed", format!("You passed it on to the {}", passed.to), &question.question);
+    Ok(question)
 }
 
 /// An answer from the page or the orchestrator's CLI.
@@ -145,6 +169,27 @@ mod tests {
         assert_eq!(state.workers["T-1"].stopped, None);
         assert_eq!(state.workers["T-1"].doing, "Got your answer");
         assert_eq!((state.decisions[0].choice.as_str(), state.decisions[0].note.as_str()), ("Yes", "on mobile"));
+    }
+
+    #[test]
+    fn a_question_passed_on_stays_open_and_can_still_be_answered() {
+        let mut state = State::default();
+        let card = json!({"ticket": "T-1", "card": crate::cards::tests::whole()});
+        let question = ask(&mut state, &body(card)).unwrap();
+        assert_eq!(pass(&mut state, &question.id).unwrap().passed.unwrap().to, "designer");
+        assert_eq!((state.open_questions().count(), state.questions_for_user().count()), (1, 0));
+        assert_eq!(state.workers["T-1"].stopped, Some(StopReason::Question));
+
+        answer_from_request(&mut state, &question.id, &body(json!({"choice": "Hide it"}))).unwrap();
+        assert_eq!(state.workers["T-1"].stopped, None);
+        assert!(pass(&mut state, &question.id).is_err());
+    }
+
+    #[test]
+    fn a_question_that_names_nobody_else_cannot_be_passed_on() {
+        let mut state = State::default();
+        let question = asked(&mut state);
+        assert!(pass(&mut state, &question.id).is_err());
     }
 
     #[test]

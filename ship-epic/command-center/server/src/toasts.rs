@@ -9,10 +9,11 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
+use crate::cards::plain;
 use crate::desktop::open_url::open_url;
-use crate::desktop::toast::{Answered, Backend, QuestionToast, Toast};
+use crate::desktop::toast::{Answered, Backend, EventToast, QuestionToast, Toast};
 use crate::questions::{self, ORCHESTRATOR_TICKET};
-use crate::state::{AnsweredVia, Question, State};
+use crate::state::{AnsweredVia, Choice, Question, State};
 use crate::store::Store;
 use crate::time::clock;
 
@@ -87,7 +88,7 @@ impl Queue {
 
     /// Returns how long to leave the question alone when it was not answered.
     async fn show_question(&self, question: &Question, toast: Toast) -> Option<Duration> {
-        let settled = |state: &State| !state.toasts || state.open_questions().all(|open| open.id != question.id);
+        let settled = |state: &State| !state.toasts || state.questions_for_user().all(|open| open.id != question.id);
         match self.show(&toast, settled).await {
             Answered::Choice { choice, note } => {
                 // Refused when the page answered it in the same moment, which settles it as well.
@@ -128,18 +129,27 @@ fn next_question(state: &State, snoozed: &HashMap<String, Instant>) -> Option<(Q
         return None;
     }
     let now = Instant::now();
-    let question = state.open_questions().find(|question| snoozed.get(&question.id).is_none_or(|until| *until <= now))?;
-    let toast = Toast::Question(QuestionToast {
-        tag: if question.ticket == ORCHESTRATOR_TICKET { "ORCHESTRATOR" } else { &question.ticket }.to_owned(),
-        state: "waiting for you".to_owned(),
-        time: clock(&question.asked_at),
-        title: question.question.clone(),
-        options: question.options.clone(),
+    let question = state.questions_for_user().find(|question| snoozed.get(&question.id).is_none_or(|until| *until <= now))?;
+    let tag = if question.ticket == ORCHESTRATOR_TICKET { "ORCHESTRATOR" } else { &question.ticket }.to_owned();
+    let waiting = "waiting for you".to_owned();
+    let (time, title) = (clock(&question.asked_at), question.question.clone());
+    if !question.sources.is_empty() {
+        // The sources do not fit on a toast, and picking without them is guessing.
+        let (body, action) = (plain(&question.why), "Open the card".to_owned());
+        return Some((question.clone(), Toast::Look(EventToast { tag, state: waiting, time, title, body, action })));
+    }
+    let option = |option: &Choice| Choice { label: option.label.clone(), detail: plain(&option.detail), ..Choice::default() };
+    let toast = QuestionToast {
+        tag,
+        state: waiting,
+        time,
+        title,
+        options: question.options.iter().map(option).collect(),
         recommended: question.recommended,
-        because: question.because.clone(),
-        more: state.open_questions().count() - 1,
-    });
-    Some((question.clone(), toast))
+        because: plain(&question.because),
+        more: state.questions_for_user().count() - 1,
+    };
+    Some((question.clone(), Toast::Question(toast)))
 }
 
 #[cfg(test)]
@@ -170,6 +180,18 @@ mod tests {
 
         snoozed.insert(state.questions[0].id.clone(), Instant::now() + SNOOZE_CLOSED);
         assert_eq!(title(next_question(&state, &snoozed)), Some(("ORCHESTRATOR".to_owned(), "Second?".to_owned(), 1)));
+    }
+
+    #[test]
+    fn a_question_with_sources_opens_the_card_and_one_passed_on_stays_down() {
+        let mut state = State::default();
+        let card = json!({"ticket": "T-1", "card": crate::cards::tests::whole()});
+        let id = questions::ask(&mut state, &body(card)).unwrap().id;
+        let (_, toast) = next_question(&state, &HashMap::new()).unwrap();
+        assert!(matches!(toast, Toast::Look(EventToast { action, .. }) if action == "Open the card"));
+
+        questions::pass(&mut state, &id).unwrap();
+        assert!(next_question(&state, &HashMap::new()).is_none());
     }
 
     #[test]

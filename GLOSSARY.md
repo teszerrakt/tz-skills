@@ -15,7 +15,7 @@ A file of runnable checks, written before the work starts, that decides whether 
 _Avoid_: checklist, definition of done
 
 **Questions section**:
-The one shape a skill uses to ask a human anything, set by the `question-marker` skill (t3-question-marker plugin); follow that skill when it is installed. Without it: per question, `Q<n> — <question>`, context showing every option, lettered options `A — …` one per line, and `✨ Recommendation: <letter> — <why>`; at most four; then the agent's question picker, where it has one, or else the questions close the reply with nothing after them. No review vocabulary.
+The one shape a skill uses to ask a human anything, set by the `question-marker` skill (t3-question-marker plugin); follow that skill when it is installed. Without it: per question, `Q<n> — <question>`, context showing every source that disagrees and every option, lettered options `A — …` one per line, and `✨ Recommendation: <letter> — <why>`; at most four; then the agent's question picker, where it has one, or else the questions close the reply with nothing after them. No review vocabulary.
 
 **Options are not a table.** A terminal renders `<br>` literally, so a table cell cannot hold one option per line. Context may be a table.
 
@@ -68,6 +68,10 @@ _Avoid_: batch, group, tranche, layer
 To stop one ticket on a question or a broken allowlist and let the rest of the run continue. A parked session resumes with its context intact, so it costs one round trip rather than a re-run.
 _Avoid_: pause, block, defer, hold
 
+**Passed on**:
+A question the user left for the role that owns its answer, by picking "Ask the <role>". It stays open and its ticket stays parked, until the user picks what that person said.
+_Avoid_: delegated, escalated, deferred
+
 **Unattended decision**:
 An answer the orchestrator gives a session's question under `--afk`, numbered `D<n>` per run. Allowed only where the answer can be reverted: nothing outside the unmerged branch has happened. It is labelled as the orchestrator's own, never relayed as the user's, and the user accepts or changes each one afterwards.
 _Avoid_: auto-answer, default, assumed answer
@@ -77,7 +81,7 @@ A hold that keeps the machine awake, never the display, for as long as the orche
 _Avoid_: keep-awake, caffeinate, no-sleep
 
 **Toast**:
-A card the command center puts on the user's desktop for one question or one ticket event. It can be answered or dismissed there; the page holds the same question. Off for an `--afk` run until the user turns it on.
+A card the command center puts on the user's desktop for one question or one ticket event. It can be answered or dismissed there, unless the question has sources, which only the page has room for; the page holds the same question. Off for an `--afk` run until the user turns it on.
 _Avoid_: notification, pop-up, alert (a push notification is the one quiet message at the end of an `--afk` run)
 
 **Unasserted**:

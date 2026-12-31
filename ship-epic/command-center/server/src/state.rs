@@ -33,11 +33,52 @@ pub struct RunTicket {
     pub url: String,
 }
 
+/// What a card shows: a screen, words from somewhere, or a small mock.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Exhibit {
+    /// Its address on this server.
+    Image(String),
+    Quote(String),
+    Code(String),
+    Diff(String),
+    Json(serde_json::Value),
+    /// Rows, the first one the header.
+    Table(Vec<Vec<String>>),
+    Html(String),
+}
+
+/// One of the things a question turns on, such as a frame or a line of the ticket.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Source {
+    pub title: String,
+    /// Its link, or where it is in the code.
+    pub from: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wide: bool,
+    #[serde(flatten)]
+    pub exhibit: Option<Exhibit>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Choice {
     pub label: String,
     pub detail: String,
+    /// Its row in a tradeoff table, by column.
+    #[serde(skip_serializing_if = "IndexMap::is_empty")]
+    pub facts: IndexMap<String, String>,
+    #[serde(flatten)]
+    pub exhibit: Option<Exhibit>,
+}
+
+/// Who the user passed a question on to, and when. The question stays open.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Passed {
+    pub to: String,
+    pub at: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,8 +107,17 @@ pub struct Question {
     pub ticket: String,
     pub run: String,
     pub question: String,
+    /// What it closes, and why it is open.
+    pub why: String,
+    /// Whether the sources say different things.
+    pub disagree: bool,
+    pub sources: Vec<Source>,
+    pub context: Vec<Exhibit>,
     pub options: Vec<Choice>,
-    /// Index into options, or -1 for none.
+    /// The role that owns the answer when it is not the user, or empty.
+    pub owner: String,
+    pub passed: Option<Passed>,
+    /// Index into options, one past the last for asking the owner, or -1 for none.
     pub recommended: i64,
     pub because: String,
     pub example: String,
@@ -432,6 +482,11 @@ impl State {
 
     pub fn open_questions(&self) -> impl Iterator<Item = &Question> {
         self.questions.iter().filter(|question| question.answer.is_none())
+    }
+
+    /// The open questions the user has not passed on.
+    pub fn questions_for_user(&self) -> impl Iterator<Item = &Question> {
+        self.open_questions().filter(|question| question.passed.is_none())
     }
 
     /// The ticket whose PR has to merge before this one's, if the run names one.

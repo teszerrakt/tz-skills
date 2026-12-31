@@ -24,9 +24,9 @@ use crate::config::{ANSWER_WAIT, Config, PR_REFRESH, SESSION_REFRESH};
 use crate::desktop::toast::Backend;
 use crate::fields::Fields;
 use crate::refusal::{Refusal, Result};
-use crate::state::{Answer, Decision, Finding};
+use crate::state::{Answer, Decision, Finding, Question};
 use crate::store::Store;
-use crate::{attention, decisions, findings, github, page, questions, runs, sessions, toasts, workers};
+use crate::{attention, decisions, findings, github, page, pictures, questions, runs, sessions, toasts, workers};
 
 const MAX_BODY_BYTES: usize = 1_000_000;
 
@@ -110,6 +110,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/status", post(record_status))
         .route("/api/questions", post(ask))
         .route("/api/questions/{id}/answer", post(answer))
+        .route("/api/questions/{id}/pass", post(pass))
+        .route("/pictures/{name}", get(picture))
         .route("/api/decisions/{id}/revise", post(revise))
         .route("/api/findings", post(record_finding))
         .route("/api/findings/rule", post(rule_on_finding))
@@ -262,6 +264,14 @@ async fn ask(Shared(app): AppState, Posted(body): Posted) -> Result<(StatusCode,
 
 async fn answer(Shared(app): AppState, Path(id): Path<String>, Posted(body): Posted) -> Result<Json<Answer>> {
     app.store.change(|state| questions::answer_from_request(state, &id, &body)).map(Json)
+}
+
+async fn pass(Shared(app): AppState, Path(id): Path<String>, Posted(_): Posted) -> Result<Json<Question>> {
+    app.store.change(|state| questions::pass(state, &id)).map(Json)
+}
+
+async fn picture(Shared(app): AppState, Path(name): Path<String>) -> Response {
+    pictures::serve(&app.config.pictures_dir(), &name)
 }
 
 async fn revise(Shared(app): AppState, Path(id): Path<String>, Posted(body): Posted) -> Result<Json<Decision>> {

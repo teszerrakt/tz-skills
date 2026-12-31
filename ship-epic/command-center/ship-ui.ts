@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 // Runs the command center's binary, and downloads it the first time a version is needed.
-//   ask      --ticket T --question Q --option "Label|what I see" ... [--recommended 0]
-//            [--because "..."] [--example "..."] [--run EPIC]
+//   ask      --ticket T --card question.json [--run EPIC]   The card: ../references/question-card.md
+//            Or, for a question that needs no card: --question Q --option "Label|what I see" ...
+//            [--recommended 0] [--because "..."] [--example "..."]
 //            Blocks until answered. Prints "choice: <label>" and/or "text: <words>",
 //            then "by: orchestrator" and "decision: D<n>" when the orchestrator answered it under --afk.
 //   status   --ticket T --step "9/12" --doing "spec review" [--stopped <reason>] [--pr URL]

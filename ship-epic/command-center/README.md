@@ -18,7 +18,8 @@ After an update, the server that is already running stays on the old version unt
 
 | Command | Run by | Does |
 |---|---|---|
-| `ship-ui.ts ask` | a session | puts one question on the page and on a toast, blocks until answered, prints `choice: <label>`, `text: <words>`, or both; then `by: orchestrator` and `decision: D<n>` when the orchestrator answered it |
+| `ship-ui.ts ask --ticket T --card <json>` | a session | puts one question on the page and on a toast, blocks until answered, prints `choice: <label>`, `text: <words>`, or both; then `by: orchestrator` and `decision: D<n>` when the orchestrator answered it |
+| page: Ask the … | the user | leaves a question open for the role its card names as `owner`: it moves to Waiting on others, its session goes on waiting, and `watch` prints `passed …` |
 | `ship-ui.ts status` | a session | records its step, what it is doing, its model and its PR; prints `ok`, then one `revised:` line per answer the user changed |
 | `ship-ui.ts run --file <json>` | the orchestrator | says what the run ships: `id`, `title`, `summary`, `repo`, `github`, `target`, `where`, and `tickets` as `{ticket, title, group, after, url}` |
 | `ship-ui.ts followup` | the orchestrator | records one follow-up sentence and its anchor |
@@ -32,6 +33,8 @@ After an update, the server that is already running stays on the old version unt
 | `ship-ui.ts profiles [--set "<folder>,<folder>"]` | the user, the orchestrator | prints, or sets, the Claude config folders sessions are read from; `--set ""` clears it |
 | `ship-ui.ts open` | anyone | opens the page |
 
+A card is one JSON file, the same one the `question-marker` skill's `card.ts` takes ([the fields](../references/question-card.md)): what the question closes, every source that disagrees, what each option looks like, the recommendation. The server refuses one with a part missing. `ask` copies its pictures into `pictures/` beside the state, since a session's own files may be gone before you look. A mock's HTML is drawn in a frame that runs no scripts. A question that needs none of that can still be given as flags: `--question`, `--option "Label|what I see"`, `--recommended`, `--because`, `--example`.
+
 `status --stopped` takes one reason: `question`, `waiting-slot`, `usage-limit`, `blocked-by-ticket`, `gate-failed`, `review`, `held-draft`, `done` or `merged`. `review` hands the wait for the review bot and CI to the command center: `watch` prints `resume <ticket>: …` once both have finished. `held-draft` leaves the PR a draft for the orchestrator to review and mark ready: `watch` prints `held <ticket>: …` on each such stop, and `next <ticket>: …` once, when the ticket in its `after` has merged.
 
 `finding --severity` takes `blocker`, `major`, `minor` or `note`; `--outcome` takes `open`, `fixed`, `refused`, `withdrawn` or `held`. `--by` names the judge: `row check`, `adversarial review`, `spec review`, `second opinion`, `fallback review` or `orchestrator`.
@@ -42,6 +45,7 @@ PR and merge state, through `gh`, every two minutes and after each `status`. A P
 
 ## Limits
 
+- A question whose card has sources cannot be answered on its toast, which has no room for them: **Open the card** opens the page at the question.
 - A toast closes itself once its question is answered anywhere else. A run sent with `"afk": true` starts with toasts off; the header's switch turns them on or off for the live run.
 - Toasts show on Windows (`toast.ps1`, WPF), from Windows itself or from WSL, which reaches `powershell.exe`; and on a Linux desktop. There the card is `toast-card.qml`, the same design in Qt Quick, which needs Qt 6's `qml` runtime (`qt6-declarative`), `layer-shell-qt` and a Wayland compositor that supports layer shell (Hyprland, Sway, KDE; not GNOME). Without them the toast is a desktop notification through `notify-send`. On macOS, and on Linux without a display (over SSH), the page and the blocking `ask` still work; nothing pops up. Each toast is its own process with one contract: [ADR 0002](../../docs/adr/0002-every-toast-is-its-own-process.md).
 - Under WSL the page is at the same `http://127.0.0.1:4777` in the Windows browser. Run one command center, not one on each side. They share the address: with the Windows one started first, the browser shows it while WSL sessions write to the other; with the WSL one first, the Windows one exits without a word.

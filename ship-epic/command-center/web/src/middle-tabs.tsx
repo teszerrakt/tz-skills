@@ -2,6 +2,7 @@ import { TabsList, TabsTab } from "@ui-sdk/solid/tabs";
 import type { JSX } from "@solidjs/web";
 import { tabButton, tabList, tabRow } from "./middle-tabs.css";
 import { toRule } from "./model/findings";
+import { forUser } from "./model/questions";
 import { isUnsettled } from "./model/tickets";
 import { past, showTab, tickets } from "./store/view";
 import type { Tab } from "./store/view";
@@ -26,8 +27,7 @@ function TabButton(props: { value: Tab; icon: IconName; children: JSX.Element })
 }
 
 function stoppedText(state: State): string {
-  const open = state.questions.filter((question) => question.answer === null);
-  const stopped = new Set(open.map((question) => question.ticket)).size;
+  const stopped = new Set(forUser(state).map((question) => question.ticket)).size;
   if (stopped === 0) {
     return "no worker is stopped";
   }
@@ -37,8 +37,7 @@ function stoppedText(state: State): string {
 /** The tabs with what each holds, and how many workers wait for an answer */
 export function TabButtons(props: { state: State }): JSX.Element {
   const waiting = () =>
-    props.state.questions.filter((question) => question.answer === null).length +
-    (past() === null ? toRule(props.state).length : 0);
+    forUser(props.state).length + (past() === null ? toRule(props.state).length : 0);
   const unsettled = () => props.state.findings.filter((finding) => isUnsettled(finding)).length;
   return (
     <div class={tabRow}>

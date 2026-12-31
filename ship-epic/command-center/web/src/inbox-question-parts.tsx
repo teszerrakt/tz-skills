@@ -1,22 +1,11 @@
-import { For, Show } from "solid-js";
-import { Button } from "@ui-sdk/solid/button";
+import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { optionDetail, optionNumber, recommended } from "./inbox-question-parts.css";
+import { QuestionSources } from "./inbox-sources";
+import { because, question as questionText } from "./inbox.css";
+import { letter } from "./model/questions";
 import { ago, clock } from "./model/time";
 import { now, tickets } from "./store/view";
-import {
-  badge,
-  facts,
-  grow,
-  Icon,
-  inkText,
-  mono,
-  option,
-  optionName,
-  options,
-  rowText,
-  toneText,
-} from "./ui";
+import { facts, grow, Icon, inkText, mono, toneText, Words } from "./ui";
 import { ORCHESTRATOR_TICKET } from "./wire";
 import type { Question } from "./wire";
 
@@ -26,12 +15,19 @@ export function QuestionTop(props: { question: Question }): JSX.Element {
   const title = () => tickets().find((ticket) => ticket.id === props.question.ticket)?.title;
   return (
     <div class={[facts, mono]}>
-      <span class={toneText.you}>
-        <Icon name="ask" size="large" />
+      <span class={props.question.passed === null ? toneText.you : toneText.wait}>
+        <Icon name={props.question.passed === null ? "ask" : "pause"} size="large" />
       </span>
       <span class={inkText}>{isRun() ? "Orchestrator" : props.question.ticket}</span>
       <span>{title()}</span>
       <span class={grow} />
+      <Show when={props.question.passed}>
+        {(passed) => (
+          <span class={inkText}>
+            with the {passed().to} since {clock(passed().at)}
+          </span>
+        )}
+      </Show>
       <span>
         asked {clock(props.question.askedAt)} · waiting {ago(props.question.askedAt, now())}
       </span>
@@ -39,47 +35,26 @@ export function QuestionTop(props: { question: Question }): JSX.Element {
   );
 }
 
-function OptionButton(props: {
-  index: number;
-  option: Question["options"][number];
-  isRecommended: boolean;
-  onPick: () => void;
-}): JSX.Element {
+/** The question, why it is open, and everything it turns on */
+export function Asked(props: { question: Question }): JSX.Element {
   return (
-    <Button class={[option, { [recommended]: props.isRecommended }]} onClick={props.onPick}>
-      <span class={optionNumber}>{props.index + 1}</span>
-      <span class={rowText}>
-        <div class={optionName}>{props.option.label}</div>
-        <Show when={props.option.detail}>
-          <div class={optionDetail}>{props.option.detail}</div>
-        </Show>
-      </span>
-      <Show when={props.isRecommended}>
-        <span class={badge.run}>Recommended</span>
-      </Show>
-    </Button>
+    <>
+      <div>
+        <div class={questionText}>{props.question.question}</div>
+        <Words text={props.question.why} />
+      </div>
+      <QuestionSources question={props.question} />
+    </>
   );
 }
 
-/** The answers to pick from, the asker's own pick marked */
-export function QuestionOptions(props: {
-  question: Question;
-  onPick: (choice: string) => void;
-}): JSX.Element {
+/** Why the asker would pick what it recommends, or on an older question, why it asks */
+export function Because(props: { question: Question }): JSX.Element {
+  const isCard = () => props.question.why !== "";
   return (
-    <div class={options}>
-      <For each={props.question.options} keyed={(choice) => choice.label}>
-        {(choice, index) => (
-          <OptionButton
-            index={index()}
-            option={choice()}
-            isRecommended={index() === props.question.recommended}
-            onPick={() => {
-              props.onPick(choice().label);
-            }}
-          />
-        )}
-      </For>
+    <div class={because}>
+      {isCard() ? `✨ ${letter(props.question.recommended)} because ` : "Asked because: "}
+      <Words text={props.question.because} />
     </div>
   );
 }

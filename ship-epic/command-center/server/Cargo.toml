@@ -2,7 +2,7 @@
 name = "ship-ui"
 description = "Command center for /ship-epic runs: the local server, its page, and the commands sessions call"
 # The version of the released binary: ship-ui.ts downloads the release that carries this number.
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 license = "MIT"
 publish = false

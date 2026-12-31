@@ -45,7 +45,7 @@ impl Notification {
                 let more = (question.more > 0).then(|| format!("{} more waiting", question.more));
                 (&question.title, lines(&question.tag, &question.state, [because, more]))
             }
-            Toast::Stop(event) | Toast::Good(event) => {
+            Toast::Look(event) | Toast::Stop(event) | Toast::Good(event) => {
                 actions = vec![(OPEN_ACTION.to_owned(), event.action.clone())];
                 let body = (!event.body.is_empty()).then(|| event.body.clone());
                 (&event.title, lines(&event.tag, &event.state, [body, None]))
@@ -137,7 +137,7 @@ mod tests {
     use crate::state::Choice;
 
     fn question() -> Toast {
-        let option = |label: &str, detail: &str| Choice { label: label.to_owned(), detail: detail.to_owned() };
+        let option = |label: &str, detail: &str| Choice { label: label.to_owned(), detail: detail.to_owned(), ..Choice::default() };
         Toast::Question(QuestionToast {
             tag: "TRA-12".to_owned(),
             state: "waiting for you".to_owned(),

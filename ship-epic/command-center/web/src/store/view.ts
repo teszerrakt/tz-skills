@@ -1,4 +1,5 @@
 import { createMemo, createRoot, createSignal } from "solid-js";
+import { forUser } from "../model/questions";
 import { tickets as ticketsOf } from "../model/tickets";
 import type { State } from "../wire";
 import { live, readRun } from "./live";
@@ -40,6 +41,12 @@ export const tickets = createRoot(() =>
     return state === undefined ? [] : ticketsOf(state);
   }),
 );
+
+/** How many questions wait for the user */
+export function waiting(): number {
+  const state = shown();
+  return state === undefined ? 0 : forUser(state).length;
+}
 
 export function showTab(next: Tab): void {
   setTab(next);
