@@ -191,6 +191,10 @@ the gate works, without a counter and a pause rule in the run.
 
 ## The adversarial review
 
+**Changed again 2026-12-31.** The reviewer now judges code quality as well as
+bugs, and repeats until a fresh one finds nothing serious; the two-round abort
+below is gone. See `ship-design.md`, Steps 7 and 8.
+
 **Replaced 2026-09-14.** Step 8 now spawns a fresh read-only Opus subagent with
 the same prompt and findings schema; `ship/references/adversarial-review.md`
 holds the invocation. The parse gate and the scope rule below carried over. The
@@ -354,7 +358,7 @@ did not, and its body says which.
 | 2 | Typecheck, lint or tests still failing after two self-fix attempts |
 | 3 | `/spec-review` returns `BLOCK` |
 | 4 | An assert `FAIL` that survives the expectation re-check |
-| 5 | Two adversarial-review rounds with findings still open |
+| 5 | An adversarial `blocker` or `major` waiting on the user's answer |
 | 6 | A permission stall — killed, denied command reported |
 
 ## Environment constraints

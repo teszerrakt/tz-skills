@@ -201,9 +201,9 @@ A ready PR passed every phase. A draft one did not, and its body says which. A d
 | 2 | Typecheck, lint or tests still failing after two self-fix attempts |
 | 3 | `/tz-skills:spec-review` returns `BLOCK` — under `lenient`, a `MISSING` row or a second `BLOCK` |
 | 4 | An assert `FAIL` that survives the expectation re-check |
-| 5 | Two adversarial-review rounds with findings still open |
+| 5 | An adversarial `blocker` or `major` waiting on the user's answer — `/tz-skills:ship` abort 3 |
 | 5b | `/tz-skills:spec-review` printed no verdict, or `NEEDS_ROWS` / `NO_CONTRACT` — `/tz-skills:ship` abort 9 |
-| 5c | The rate-limit fallback reviewer holds a `blocker` or `major` — `/tz-skills:ship` abort 10, PR back to draft |
+| 5c | A fallback reviewer's `blocker` or `major` waiting on the user's answer — `/tz-skills:ship` abort 10, PR back to draft |
 | 6 | A denied command — session stopped, the exact command reported |
 | 7 | A backend live target that never came up |
 

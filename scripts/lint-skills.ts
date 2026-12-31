@@ -41,7 +41,8 @@ export function lint(plugin: Plugin): Problem[] {
     else if (count > WARN_WORDS) problems.push({ level: 'warn', at: main.path, message: `${size} (warning above ${WARN_WORDS})` })
 
     for (const doc of skill.docs) {
-      checkDoc(doc.path, doc.text)
+      // Copied from another project word for word (scripts/upstream.ts), so its wording is not ours to fix.
+      if (!doc.path.startsWith(`${skill.dir}/references/upstream/`)) checkDoc(doc.path, doc.text)
       for (const pointer of pointers(doc, skill.dir)) {
         if (!existsSync(join(plugin.root, pointer.name)))
           error(`${doc.path}:${pointer.line}`, `points at ${pointer.name}, which does not exist`)
