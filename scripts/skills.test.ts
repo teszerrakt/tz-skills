@@ -52,6 +52,16 @@ test('the plugin as written lints clean', () => {
   expect(lint(plugin)).toEqual([])
 })
 
+test("a copied upstream file keeps its own line breaks; the skill's own files may not", () => {
+  const wrapped = '# Notes\n\nOne sentence\nover two lines.\n'
+  const withDoc = (path: string) => ({
+    ...plugin,
+    skills: plugin.skills.map((s) => (s.name === 'ship' ? { ...s, docs: [...s.docs, { path, text: wrapped }] } : s)),
+  })
+  expect(lint(withDoc('ship/references/upstream/x.md'))).toEqual([])
+  expect(lint(withDoc('ship/references/x.md'))).toHaveLength(1)
+})
+
 test('a bare command is an error; a path and a qualified name are not', () => {
   const text = 'Run `/ship` now. See docs/ship-design.md, `/tz-skills:ship`, and > <dir>/spec-review.md'
   expect(bareCommands(text, ['ship', 'spec-review']).map((m) => m.name)).toEqual(['ship'])

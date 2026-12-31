@@ -175,32 +175,31 @@ A component that renders in a story and throws in the app is what this catches, 
 
 Done when the changed route loads and the console is clean.
 
-### 7. Simplify
+### 7. Deslop
 
-Two agents in parallel, each told to report and never edit (both hold a shell, so this is an instruction, not a guard; they only propose, and the author applies):
+Clean the diff yourself, in this session, on every ticket whatever its size: read [`references/upstream/deslop.md`](references/upstream/deslop.md) and edit the code as it says. No reviewer agent runs here; step 8 judges the result. Three rules of this skill win over that file:
 
-| Agent | Looks for |
-|---|---|
-| `tz-skills:tz-simplify-reviewer` | code that can be deleted or collapsed |
-| `tz-skills:tz-altitude-reviewer` | work sitting at the wrong layer, and root causes worth their own ticket |
+- **Compare against `<base>`, not main.** On a stacked run, main also shows the parent ticket's code, which is not yours to clean.
+- **Edit only files the diff already touches.** Anything else is a stray to step 9.
+- **The comment budget:** a comment exists only to state a constraint the code cannot show. Delete every comment that restates its next line. Local style means the standards docs `.claude/fe-design-map.md` names, the repo-root `CODING_STANDARDS.md` or `CONTRIBUTING.md`, and on the backend track the backend's own conventions file.
 
-Both briefs carry the diff range, the standards doc paths from `.claude/fe-design-map.md` — plus the repo-root `CODING_STANDARDS.md` or `CONTRIBUTING.md` when one exists, and on the backend track, the backend's own conventions file — and the **comment budget**: a comment exists only to state a constraint the code cannot show; flag every comment that restates its next line.
+Then run step 4's commands again: these edits came after the tests passed.
 
-Done when every finding is applied, or refused with a stated reason that step 11 carries into the body.
+Done when the whole diff has been read against that file and step 4's commands pass on the result.
 
 ### 8. Adversarial review
 
-The one local quality pass, and the last phase that may change code. Invocation, output schema, review prompt and the parse rule: [`references/adversarial-review.md`](references/adversarial-review.md).
+One fresh reviewer judges code quality and hunts bugs, and this is the last phase that may change code. The brief, the output schema and the parse rule: [`references/adversarial-review.md`](references/adversarial-review.md).
 
 **Gate on the parsed findings, never on the exit code.** A blocked review has exited 0 with nothing reviewed.
 
-**A fix is applied only inside files the diff already touches** — the schema's `in_scope` field says which. Everything else goes through 11b's admission bar: a real bug a user can hit becomes a follow-up, and the rest one line under `Considered, not proposed`. `/tz-skills:spec-review` returns `BLOCK` on any stray, and a correctness fix outside the ticket's scope is a stray, so an unscoped reviewer would make the run strangle itself on its own best findings.
+**Repeat until a fresh reviewer returns no `blocker` and no `major`.** Each round: fix every `blocker` and `major`, and every `minor` that leaves the code better; run step 4's commands; save the new diff; spawn a new reviewer on it, never one that has already reviewed. There is no round limit. Fix the last round's worthwhile minors and re-run step 4's commands without another review.
 
-**A refused `blocker` or `major` goes back to the same reviewer once**, with the refusal reason — the re-check brief is in `adversarial-review.md`. If the reviewer holds, the finding stays open. The author refusing its own reviewer's finding is the self-grading this step exists to prevent. A `minor` may be refused outright.
+**A fix is applied only in scope** — the schema's `in_scope` field says which. Everything else goes through 11b's admission bar: a real bug a user can hit becomes a follow-up, and the rest one line under `Considered, not proposed`. `/tz-skills:spec-review` returns `BLOCK` on any stray, and a fix outside the ticket's scope is a stray, so an unscoped reviewer would make the run strangle itself on its own best findings.
 
-Two rounds. Findings still open after the second aborts the run.
+**Never drop an in-scope `blocker` or `major` on your own word.** One that is factually wrong goes back once for the re-check in `adversarial-review.md`; it is refused only if the reviewer drops it. One whose fix would break the ticket, the design or a repo rule goes to the user as a question, in step 1's shape, naming what it would break. So does one that comes back after two fixes. An unanswered question is abort 3. A `minor` may be refused outright.
 
-Done when every finding is fixed in scope, recorded as a follow-up or a `Considered, not proposed` line, or refused — a `blocker` or `major` only after the reviewer dropped it — with a stated reason that step 11 carries into the body.
+Done when a fresh reviewer has returned no in-scope `blocker` or `major`, and every other finding is fixed, recorded as a follow-up or a `Considered, not proposed` line, or refused with a stated reason that step 11 carries into the body.
 
 ### 9. Spec review — last, so it audits everything above
 
@@ -226,7 +225,7 @@ Done when every claim the body will make has a step behind it, and every step is
 
 ### 11. Write the PR body
 
-Write the body to the sections `## Delivery` allows, in that order, carrying the shots from step 10, any clip or backend proof table from step 10b, the step-1 decisions, the out-of-scope findings from step 8, every finding refused in steps 5, 7 and 8, and any `UNASSERTED` or `UNOBSERVED` state.
+Write the body to the sections `## Delivery` allows, in that order, carrying the shots from step 10, any clip or backend proof table from step 10b, the step-1 decisions, the out-of-scope findings from step 8, every finding refused in steps 5 and 8, and any `UNASSERTED` or `UNOBSERVED` state.
 
 **Read [`references/pr-body.md`](references/pr-body.md) before writing it**: the `Refused:` line, uploading every artifact offered as proof, the word aim, and CodeRabbit's shape.
 
@@ -264,13 +263,13 @@ Each stops the run with a report. Aborts 1–2 fire before step 4b and leave **n
 |---|---|
 | 1 | Residue from step 1 unanswered — park the run |
 | 2 | Typecheck, lint or tests still failing after two self-fix attempts |
-| 3 | Two adversarial rounds with findings still open |
+| 3 | A step 8 `blocker` or `major` waiting on an answer the user has not given |
 | 4 | `/tz-skills:spec-review` returns `BLOCK` — under `lenient`, a `MISSING` row or a second `BLOCK` |
 | 5 | An assert `FAIL` that survives the expectation re-check |
 | 6 | A live-verification step `FAIL`, or a body claim with no wire line behind it |
 | 7 | CI still red after two self-fix attempts in step 12 |
 | 8 | The backend's live target never came up — `backend-track.md`, Live target |
 | 9 | Step 9 printed no verdict line, or `NEEDS_ROWS` or `NO_CONTRACT` |
-| 10 | Step 12's fallback reviewer has a `blocker` or `major` open after two rounds |
+| 10 | A `blocker` or `major` from step 12's fallback reviewer waiting on an answer the user has not given |
 
 Token spend is not an abort condition. The phase list fixes the cost, and a running orchestrator cannot measure its own spend.

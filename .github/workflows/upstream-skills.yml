@@ -1,0 +1,77 @@
+name: Upstream skills
+
+# Opens a pull request when Cursor changes one of the skills copied into ship/references/upstream/.
+# Needs Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests".
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Copy the latest text
+        id: copy
+        run: |
+          bun scripts/upstream.ts | tee changed.txt
+          # The branch is named after the text, so a version already proposed, open or closed, is not proposed twice.
+          branch="upstream-skills-$(cat ship/references/upstream/* | sha256sum | cut -c1-12)"
+          if [ ! -s changed.txt ]; then
+            echo "Every copy is current."
+          elif [ "$(gh pr list --head "$branch" --state all --json number --jq length)" != 0 ]; then
+            echo "This version already has a pull request."
+          else
+            echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Commit
+        if: steps.copy.outputs.branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$BRANCH"
+          git commit -am "chore(ship): copy Cursor's latest review skills"
+        env:
+          BRANCH: ${{ steps.copy.outputs.branch }}
+      # A pull request opened with this job's token starts no other workflow, so check.yml's checks run here.
+      - name: Check
+        if: steps.copy.outputs.branch
+        run: |
+          bun run check
+          bun run check:versions
+          npx -y @anthropic-ai/claude-code plugin validate . --strict
+      - name: Open the pull request
+        if: steps.copy.outputs.branch
+        run: |
+          {
+            echo "Cursor changed the text \`/tz-skills:ship\` follows in steps 7 and 8. Read the diff before merging: every later run obeys it."
+            echo
+            sed 's/^/- `/; s/$/`/' changed.txt
+            echo
+            echo "The skill linter, unit tests, version check and plugin validation passed in [this run]($RUN). The evals did not run: they need a Claude login, so run \`bun run evals\` on this branch."
+            echo
+            # Six backticks, because the copied text holds fences of its own.
+            echo '``````diff'
+            git diff origin/main HEAD -- ship/references/upstream
+            echo '``````'
+            echo
+            echo "[History upstream](https://github.com/cursor/plugins/commits/main/cursor-team-kit/skills)"
+          } > body.md
+          # The pre-push hook bun install set up runs the evals.
+          git push --no-verify origin "$BRANCH"
+          gh pr create --base main --head "$BRANCH" --title "chore(ship): copy Cursor's latest review skills" --body-file body.md
+        env:
+          BRANCH: ${{ steps.copy.outputs.branch }}
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

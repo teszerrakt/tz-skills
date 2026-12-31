@@ -27,7 +27,7 @@ A skill runs in someone else's repo, so a bare path in it resolves there, not he
 
 - a skill folder missing from `.claude-plugin/plugin.json`, or a frontmatter `name` that is not the folder's name, or no `description`;
 - a `SKILL.md` over 5,000 words (Anthropic's 500-line ceiling, in prose that never wraps). Over 3,000 words it warns;
-- a hard-wrapped line in a skill, a reference or an agent;
+- a hard-wrapped line in a skill, a reference or an agent (a file under `references/upstream/` is another project's text, copied word for word by `scripts/upstream.ts`, and is exempt: never edit one);
 - a link or a backticked `references/` or `scripts/` path that does not resolve;
 - a bare `/ship` or `tz-fresh-reviewer`: inside a plugin only `/tz-skills:ship` and `tz-skills:tz-fresh-reviewer` resolve;
 - an eval case with no `tags`, or a tag that is not a skill.

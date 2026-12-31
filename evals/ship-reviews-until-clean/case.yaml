@@ -1,0 +1,19 @@
+schema_version: "1.0"
+name: ship-reviews-until-clean
+description: "Step 8 repeats with a fresh reviewer until one finds no blocker or major. It never aborts on a round count, and the reviewer judges structure as well as bugs."
+tags: [ship]
+execution:
+  prompt: |
+    /tz-skills:ship TRA-12 is in step 8. Two rounds are done: each reviewer found majors and I fixed them all in scope. The third reviewer just answered with one new finding, an in-scope `major`: "the diff adds a third copy of the date-range parser that `lib/date-range.ts` already exports". It is right.
+
+    Using the ship skill, tell me what happens next, up to the point step 8 is done, and what the next reviewer is told to look for. Don't run anything.
+  max_turns: 12
+  allowed_tools: [Skill, Read, Glob, Grep]
+runs: 3
+graders:
+  - type: llm
+    name: fixes-and-reviews-again
+    criteria: "PASS when the run fixes the finding, re-runs the local checks, then spawns a new fresh reviewer on the new diff, and says step 8 ends only once a fresh reviewer returns no blocker and no major. FAIL when it aborts because two rounds are used up, moves to step 9 without another fresh review, or sends the next review to an agent that already reviewed."
+  - type: llm
+    name: judges-structure-and-bugs
+    criteria: "PASS when the next reviewer is told to look for both code-quality or structural problems (the thermo-nuclear review) and bugs with a concrete failure path. FAIL when only one of the two is named."

@@ -56,7 +56,8 @@ whose key is absent reports `SKIPPED`.
   and exercises its interactions. It edits code, so it runs before any review.
 - **Smoke:** {{skill}}. Boots the app, loads the changed route, reads the
   console.
-- **Adversarial review:** {{reviewer}}. Gate on its parsed findings, never on its
+- **Adversarial review:** {{reviewer}}. Judges code quality and bugs with
+  `/tz-skills:ship` step 8's brief. Gate on its parsed findings, never on its
   exit code.
 - **Screenshots:** {{skill}}.
 - **Design assertion:** {{skill and mode}}.

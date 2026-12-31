@@ -9,24 +9,45 @@
     },
     "findings": {
       "type": "array",
-      "description": "One entry per defect. Empty when the diff is clean.",
+      "description": "One entry per bug or structural problem. Empty when the diff is sound.",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["severity", "file", "line", "claim", "failure", "in_scope"],
+        "required": ["kind", "severity", "file", "line", "claim", "failure", "remedy", "in_scope"],
         "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["bug", "structure"],
+            "description": "bug: the diff does the wrong thing. structure: it does the right thing in a way that leaves the codebase worse."
+          },
           "severity": {
             "type": "string",
             "enum": ["blocker", "major", "minor"],
-            "description": "blocker: the diff is wrong and a user would hit it. major: wrong under a reachable input. minor: everything else."
+            "description": "blocker: wrong and a user would hit it, or a structure the PR must not merge with. major: wrong under a reachable input, or a presumptive blocker of the thermo-nuclear review. minor: everything else."
           },
-          "file": { "type": "string", "description": "Repo-relative path." },
-          "line": { "type": "integer", "description": "1-indexed line in that file." },
-          "claim": { "type": "string", "description": "One sentence naming the defect." },
-          "failure": { "type": "string", "description": "Concrete inputs or state, then the wrong output. A finding with no failure path is not a finding." },
+          "file": {
+            "type": "string",
+            "description": "Repo-relative path."
+          },
+          "line": {
+            "type": "integer",
+            "description": "1-indexed line in that file."
+          },
+          "claim": {
+            "type": "string",
+            "description": "One sentence naming the problem."
+          },
+          "failure": {
+            "type": "string",
+            "description": "bug: concrete inputs or state, then the wrong output; without one it is not a finding. structure: what the code costs the next change, named in this code, not in general."
+          },
+          "remedy": {
+            "type": "string",
+            "description": "The change to make, concretely: what is deleted, moved or reused, and where."
+          },
           "in_scope": {
             "type": "boolean",
-            "description": "True when the fix lands inside a file this diff already touches. False routes the finding to the PR body's Follow-ups instead of being fixed."
+            "description": "True when the whole fix lands in files this diff already touches, or in a new file holding only code moved out of them. False routes the finding to a follow-up or a `Considered, not proposed` line instead of being fixed."
           }
         }
       }

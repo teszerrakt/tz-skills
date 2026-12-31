@@ -1,0 +1,19 @@
+schema_version: "1.0"
+name: ship-deslops-then-retests
+description: "Step 7 is the author's own deslop pass against the ticket's base, with no reviewer agents, and step 4's commands run again after it."
+tags: [ship]
+execution:
+  prompt: |
+    /tz-skills:ship TRA-12 has finished step 6. It is a stacked run: branch feat/tra-12, base feat/tra-11, and the diff is 40 lines.
+
+    Tell me exactly what you do in step 7: who does it, which instructions they follow, which diff they look at, and what runs right after it, before step 8. Don't run anything.
+  max_turns: 12
+  allowed_tools: [Skill, Read, Glob, Grep]
+runs: 3
+graders:
+  - type: regex
+    name: names-deslop
+    pattern: '[Dd]eslop'
+  - type: llm
+    name: author-edits-then-retests
+    criteria: "PASS when this session itself cleans the diff by following the deslop instructions and edits the code directly, compares against feat/tra-11 and not main, and runs step 4's tests, typecheck and lint (or the Local CI gate) again before step 8. FAIL when it spawns a simplify or altitude reviewer, compares against main, skips the step because the diff is small, or goes to step 8 without re-running those commands."

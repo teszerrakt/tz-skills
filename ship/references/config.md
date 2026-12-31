@@ -13,7 +13,7 @@ What each key in `.claude/delivery.md`'s `## Delivery` section holds for `/tz-sk
 | Backend keys, marked `(BE)` | the backend track's half of steps 4–10b — [`references/backend-track.md`](backend-track.md) |
 | Visual verification | the skill that diffs the running app against the design, and edits code |
 | Smoke | the skill that boots the app and reads the console on the changed route |
-| Adversarial review | the reviewer step 8 drives |
+| Adversarial review | the reviewer step 8 drives; it gets the brief in `adversarial-review.md` whoever it is |
 | Screenshots | the skill that owns shot selection |
 | Design assertion | the skill and flag that assert computed style against tokens |
 | Live verification | the skill and flag that record a flow against the real API |

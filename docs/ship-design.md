@@ -49,7 +49,7 @@ path since it was built; the three-run gate for revisiting that was met at
 TRA-423.
 
 **One skill, two tracks.** About two thirds of the phases — the gate, reuse,
-simplify, the adversarial pass, spec review, the PR and CodeRabbit — hold no
+deslop, the adversarial pass, spec review, the PR and CodeRabbit — hold no
 frontend knowledge. Only the proof differs: steps 4, 5, 6, 10 and 10b. A
 second skill would have copied the shared phases and let them drift. A mixed
 ticket is one PR, as TRA-620 shipped (`feat(gl,bills)`), with the backend
@@ -144,8 +144,8 @@ table below is the order that shipped.
 | 4 | Tests, typecheck + lint | config-named skill, plus two commands | two self-fix attempts |
 | 5 | Visual verification | config-named skill | — |
 | 6 | Smoke the changed route | config-named skill | a dirty console |
-| 7 | Simplify | two agents, below | — |
-| 8 | Adversarial review | Opus subagent, read-only | two rounds with findings open |
+| 7 | Deslop | `/ship` (main), then step 4's commands | two self-fix attempts |
+| 8 | Adversarial review | a fresh Opus subagent per round, read-only | a `blocker` or `major` waiting on the user |
 | 9 | Spec review | `/spec-review --driven`, fresh `claude -p` session, rows from step 1 | verdict `BLOCK`; no verdict, `NEEDS_ROWS` or `NO_CONTRACT` |
 | 10 | Shots + assert | config-named skill | assert `FAIL` |
 | 10b | Verify live | config-named skill | step `FAIL`, or a claim with no wire line |
@@ -284,30 +284,39 @@ so. Instead, grep before implementing, in the order `fe-design-map.md` already
 documents under `## Sources`: the shared UI package first, then app-local
 components. Use the built-in `Explore` agent; do not author one.
 
-### Step 7 — our own simplify
+### Steps 7 and 8 — deslop, then one reviewer
 
-The built-in `/simplify` is not used. It runs four agents (~365k measured) and
-cannot be tuned, and its agents did not install here.
+**Replaced 2026-12-31.** Step 7 was two report-only agents, simplify and
+altitude, and step 8 a bug hunt that stopped after two rounds. Now the author
+edits the diff itself with Cursor's `deslop` skill, and one fresh reviewer judges
+code quality (Cursor's thermo-nuclear review) and bugs in one brief.
 
-Two agents replace it, roughly 168k:
+Measured on the runs before the change:
 
-- **simplify** — deletable and collapsible code. Highest-value axis measured: 10
-  findings, most applied.
-- **altitude** — is this at the right layer, and what is the root cause. Named
-  three fixes worth their own tickets.
+- **Altitude cost more than it gave.** 501 findings, 325 refused (65%).
+- **Simplify's findings were mostly applied** (284 of 402), so a report the author
+  then applies is a detour around an edit.
+- **The bug hunt and the quality review find different things.** The old step 8
+  had 12 major findings fixed in 8 runs; the thermo-nuclear review had 47 blockers
+  and majors fixed in two, yet three real bugs got past it. Hence one brief
+  holding both.
 
-The dropped efficiency axis earned its keep once, by *disproving* the
-orchestrator's premise. That role survives as a line in the altitude brief:
-*state where the orchestrator's premise is wrong; agreeing with it is not a
-finding.*
+Step 8 has no round limit: it repeats until a fresh reviewer finds no `blocker`
+and no `major`. Two rules keep it finite. The brief lists the shapes already
+settled, so a new reviewer cannot reverse an old fix on taste, and a finding that
+returns after two fixes goes to the user.
 
-The comment budget is stated to both agents as a hard rule rather than left to
-imitation of surrounding code: a comment exists only to state a constraint the
-code cannot show. Flag every comment that restates its next line.
+Spec review is untouched. It is the check for changes nobody asked for, which is
+why steps 7 and 8 edit only files the diff already touches.
 
-Run this **before** opening the PR. Running it after CodeRabbit means CodeRabbit
-comments on verbose code that simplify then deletes, and `/address-review`
-does work on lines that no longer exist.
+Both texts are **copied, not installed**: a run on another machine has no Cursor
+skills, and the review skill cannot be invoked by a model at all. The copies stay
+word for word, with ship's own rules in `SKILL.md` and `adversarial-review.md`, so
+the weekly job can replace them without touching ours. It opens a PR and never
+merges, because the text is instructions every later run obeys.
+
+Run both **before** opening the PR for review: CodeRabbit would otherwise comment
+on code that is about to be deleted.
 
 ### Step 10 — assertion, honestly
 
@@ -358,25 +367,14 @@ ready gate the brief can also hold the PR as a draft (`--stopped held-draft`);
 
 ## Agents
 
-Two agents ship from tz-skills, `tz-`-prefixed so an install never clobbers a
-user's own agent:
-
-```yaml
-# tz-skills/agents/tz-simplify-reviewer.md
----
-name: tz-simplify-reviewer
-description: Find deletable and collapsible code in a diff. Reports findings; never edits.
-model: opus
-tools: Read, Grep, Glob, Bash
----
-```
+One reviewer ships from tz-skills, `agents/tz-fresh-reviewer.md`, `tz-`-prefixed
+so an install never clobbers a user's own agent. (The simplify and altitude
+reviewers went on 2026-12-31; see Steps 7 and 8.)
 
 The justification is **tool restriction, not model choice.** The `Agent` tool
 already accepts a per-call `model` that overrides an agent file's frontmatter,
-so models need no files. It accepts no per-call `tools`. A reviewer holding
-`Edit` will fix, mid-review, code that the simplify phase is about to delete
-differently — and in the measured session these agents ran while the diff was
-live.
+so models need no files. It accepts no per-call `tools`, and a reviewer holding
+`Edit` will change the code it is judging.
 
 This needs `bin/install.ts` to gain an `agents/` pass, symlinking each `*.md`
 into `~/.claude/agents/`. That is a new install surface in tz-skills, and it is
@@ -389,7 +387,7 @@ These stop the run with **no PR opened**, and a report:
 
 1. Reconcile-gate residue unanswered — park, never guess.
 2. Typecheck, lint or tests still failing after two self-fix attempts.
-3. Two adversarial rounds with findings still open.
+3. An adversarial `blocker` or `major` waiting on an answer the user has not given.
 4. `/spec-review` returns `BLOCK` — a `MISSING` row, or an undefended stray.
    Opening a PR carrying a known `MISSING` row is the exact failure the reconcile
    gate exists to prevent, arriving eight phases later. A repo that sets
@@ -446,8 +444,8 @@ in `$ARGUMENTS`; never rely on inheritance.
 - `ship/SKILL.md` — the orchestrator, on the reordered phase list above.
 - `ship/references/adversarial-review.md` + `adversarial-findings.schema.json` —
   step 8's invocation, findings schema, review prompt and parse rule.
-- `agents/tz-simplify-reviewer.md`, `agents/tz-altitude-reviewer.md` — read-only
-  reviewers for step 7.
+- `ship/references/upstream/` — Cursor's deslop and thermo-nuclear review, word
+  for word; `scripts/upstream.ts` and a weekly workflow keep them current.
 - `bin/link.ts` — the symlinking both entry points share, now covering
   `agents/*.md` into `~/.claude/agents/`. `bin/install.ts` and `setup.ts` were
   duplicating this logic; adding the agents pass twice is what forced the
