@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Fails when a plugin's shipped files changed since the base but its version did not go up.
+// Fails when the shipped files of a plugin, or of the command center's binary, changed since the base but its version did not go up.
 // `claude plugin update` compares versions only, so a change under the same version never reaches an install.
 //   bun scripts/versions.ts                 against the merge base with origin/main
 //   bun scripts/versions.ts --base <ref>    against another ref
@@ -23,6 +23,25 @@ export function shipped(root: string): Shipped[] {
   })
 }
 
+const COMMAND_CENTER = 'ship-epic/command-center'
+
+/** The command center's binary: a release carries its version, and ship-ui.ts downloads by that number alone. */
+export const binary: Shipped = {
+  name: 'command center',
+  manifest: `${COMMAND_CENTER}/server/Cargo.toml`,
+  paths: [
+    'server/src',
+    'server/Cargo.toml',
+    'server/Cargo.lock',
+    'web/src',
+    'web/index.html',
+    'web/vite.config.ts',
+    'web/bun.lock',
+    'toast-card.qml',
+    'toast.ps1',
+  ].map((file) => `${COMMAND_CENTER}/${file}`),
+}
+
 /** The plugins whose shipped files changed while their version stayed put or went down. */
 export function unbumped(
   plugins: Shipped[],
@@ -44,7 +63,11 @@ function git(root: string, ...command: string[]): { ok: boolean; out: string } {
   return { ok: result.exitCode === 0, out: result.stdout.toString().trim() }
 }
 
-const version = (json: string) => (JSON.parse(json) as { version: string }).version
+/** The version a manifest names, in JSON or in a Cargo.toml. */
+export function version(manifest: string): string {
+  if (manifest.trimStart().startsWith('{')) return (JSON.parse(manifest) as { version: string }).version
+  return /^version = "(.+)"$/m.exec(manifest)?.[1] ?? ''
+}
 
 if (import.meta.main) {
   const root = resolve(import.meta.dir, '..')
@@ -53,7 +76,7 @@ if (import.meta.main) {
   const base = git(root, 'merge-base', at >= 0 ? args[at + 1] : 'origin/main', 'HEAD')
   if (!base.ok) throw new Error('No merge base with the base ref; fetch it first (CI needs fetch-depth: 0).')
 
-  const plugins = shipped(root)
+  const plugins = [...shipped(root), binary]
   const changed = git(root, 'diff', '--name-only', `${base.out}...HEAD`).out.split('\n').filter(Boolean)
   const before = (manifest: string) => {
     const shown = git(root, 'show', `${base.out}:${manifest}`)

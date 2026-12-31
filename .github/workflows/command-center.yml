@@ -1,0 +1,109 @@
+name: Command center
+
+# Checks the page and the server, and builds the binary for every machine. On main it also releases the
+# binary, once per version in server/Cargo.toml; ship-ui.ts downloads the release with that number.
+on:
+  pull_request:
+    paths: [ship-epic/command-center/**, .github/workflows/command-center.yml]
+  push:
+    branches: [main]
+    paths: [ship-epic/command-center/**, .github/workflows/command-center.yml]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: ship-epic/command-center
+
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ship-epic/command-center/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: page
+          path: ship-epic/command-center/web/dist
+
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ship-epic/command-center/server
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+
+  binary:
+    needs: page
+    strategy:
+      matrix:
+        include:
+          # musl links everything in, so one file runs on any distribution.
+          - { runner: ubuntu-latest, target: x86_64-unknown-linux-musl, built: ship-ui, asset: ship-ui-linux-x64 }
+          - { runner: macos-latest, target: aarch64-apple-darwin, built: ship-ui, asset: ship-ui-darwin-arm64 }
+          - { runner: windows-latest, target: x86_64-pc-windows-msvc, built: ship-ui.exe, asset: ship-ui-windows-x64.exe }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: ship-epic/command-center/server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: page
+          path: ship-epic/command-center/web/dist
+      - run: rustup target add ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - run: cp target/${{ matrix.target }}/release/${{ matrix.built }} ${{ matrix.asset }}
+      - name: The binary starts and serves its page
+        env:
+          SHIP_UI_DATA: ${{ runner.temp }}/ship-ui
+          SHIP_UI_NO_PING: 1
+        run: |
+          ./${{ matrix.asset }} --version
+          ./${{ matrix.asset }} questions
+          curl --fail --silent http://127.0.0.1:4777/ | grep '<div id="app">'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ship-epic/command-center/server/${{ matrix.asset }}
+
+  release:
+    if: github.event_name == 'push'
+    needs: [server, binary]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ship-ui-*
+          merge-multiple: true
+          path: ship-epic/command-center/assets
+      - name: Release this version, unless it is out already
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' server/Cargo.toml)
+          tag="command-center-v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag is out already"
+            exit 0
+          fi
+          cd assets
+          sha256sum ship-ui-* > SHA256SUMS
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Command center $version" \
+            --notes "The binary ship-ui.ts downloads. Nothing to install by hand." ship-ui-* SHA256SUMS

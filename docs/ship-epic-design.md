@@ -454,7 +454,7 @@ which is the case that changes abort 6.
   reservations, and the build-on-main rule for a ticket blocked by this run's
   backend PR.
 
-- `ship-epic/command-center/` — the page, its server, the session-side command, the Windows toast and the Linux card, with `Status` and `Run context` added to the parallel-run keys.
+- `ship-epic/command-center/` — the page (`web/`), its server and session-side commands (`server/`, one released binary), the Windows toast and the Linux card, with `Status` and `Run context` added to the parallel-run keys.
 
 Not built: the reordered `/ship` phase list. It is a change to `/ship`, and
 `/ship-epic` delegates whatever order `/ship` holds, so the two land

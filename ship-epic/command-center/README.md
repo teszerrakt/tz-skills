@@ -1,10 +1,18 @@
 # The command center
 
-A local page for a `/tz-skills:ship-epic` run: what the run ships, the questions that wait for the user, every answer they gave or the orchestrator gave while they were away, every reviewer finding and what happened to it, each session's step, and the order the PRs merge in. It listens on `127.0.0.1` only and needs nothing but [Bun](https://bun.sh/) 1.1 or newer, plus a desktop toolkit for the toasts (see Limits).
+A local page for a `/tz-skills:ship-epic` run: what the run ships, the questions that wait for the user, every answer they gave or the orchestrator gave while they were away, every reviewer finding and what happened to it, each session's step, and the order the PRs merge in. It listens on `127.0.0.1` only. A Rust server and its SolidJS page ship as one binary, which `ship-ui.ts` downloads on first use, so it needs [Bun](https://bun.sh/) 1.1 or newer and nothing else, plus a desktop toolkit for the toasts (see Limits).
 
 ## Install
 
-Link this folder as `~/.claude/ship-ui` (`ln -s <checkout>/ship-epic/command-center ~/.claude/ship-ui`), so an update to the checkout is the running version; on Windows, where a link needs admin rights, copy it and copy again after each update. Then name its commands in the delivery file's `### Parallel runs` (`setup-tz-skills` holds the template). Nothing starts it by hand: the first command that needs it starts it.
+Link this folder as `~/.claude/ship-ui` (`ln -s <checkout>/ship-epic/command-center ~/.claude/ship-ui`), so an update to the checkout is the running version; on Windows, where a link needs admin rights, copy it and copy again after each update. Then name its commands in the delivery file's `### Parallel runs` (`setup-tz-skills` holds the template). Nothing starts it by hand: the first command that needs it downloads the binary (Linux x64, Windows x64 or Apple silicon) into `~/.claude/orchestrate/ui/bin/` and starts the server.
+
+After an update, the server that is already running stays on the old version until it stops: `pkill -f 'ship-ui.* serve'`, and the next command starts the new one.
+
+## Develop
+
+- `web/`: `bun install`, then `bun run dev` for the page on port 5177. It talks to a server on `SHIP_UI_PORT` (4899 unless set). `bun run check` runs the formatter, lint, types, unused code and tests; `bun run build` writes the `dist/` the binary carries.
+- `server/`: `cargo build` after the page is built. A debug build reads `web/dist` from disk, a release build embeds it. `SHIP_UI_BIN=<path to the binary>` makes `ship-ui.ts` run yours, and with `SHIP_UI_PORT` and `SHIP_UI_DATA` it stays clear of the real run.
+- Raise `version` in `server/Cargo.toml` with every change to either: GitHub releases each version once, after the merge to `main`, and `ship-ui.ts` downloads by that number ([ADR 0004](../../docs/adr/0004-the-command-center-is-a-released-binary.md)).
 
 ## Commands
 
@@ -35,7 +43,7 @@ PR and merge state, through `gh`, every two minutes and after each `status`. A P
 ## Limits
 
 - A toast closes itself once its question is answered anywhere else. A run sent with `"afk": true` starts with toasts off; the header's switch turns them on or off for the live run.
-- Toasts show on Windows (`toast.ps1`, WPF), from Windows itself or from WSL, which reaches `powershell.exe`; and on a Linux desktop. There the card is `toast-card.qml`, the same design in Qt Quick, which needs Qt 6's `qml` runtime (`qt6-declarative`), `layer-shell-qt` and a Wayland compositor that supports layer shell (Hyprland, Sway, KDE; not GNOME). Without them the toast is a desktop notification through `notify-send` (`toast-notification.ts`). On macOS, and on Linux without a display (over SSH), the page and the blocking `ask` still work; nothing pops up. Each toast is a script with one contract: [ADR 0002](../../docs/adr/0002-every-toast-is-a-script.md).
+- Toasts show on Windows (`toast.ps1`, WPF), from Windows itself or from WSL, which reaches `powershell.exe`; and on a Linux desktop. There the card is `toast-card.qml`, the same design in Qt Quick, which needs Qt 6's `qml` runtime (`qt6-declarative`), `layer-shell-qt` and a Wayland compositor that supports layer shell (Hyprland, Sway, KDE; not GNOME). Without them the toast is a desktop notification through `notify-send`. On macOS, and on Linux without a display (over SSH), the page and the blocking `ask` still work; nothing pops up. Each toast is its own process with one contract: [ADR 0002](../../docs/adr/0002-every-toast-is-its-own-process.md).
 - Under WSL the page is at the same `http://127.0.0.1:4777` in the Windows browser. Run one command center, not one on each side. They share the address: with the Windows one started first, the browser shows it while WSL sessions write to the other; with the WSL one first, the Windows one exits without a word.
 - State is one JSON file, `~/.claude/orchestrate/ui/state.json`, holding one live run. When `run` names a new id, everything that belongs to another run moves to `runs/<id>.json` beside it; the header's picker shows those read only.
 - Each ticket shows its session's `claude attach <id>` and session id, read from `claude agents --json` by matching the session's name to the ticket; the orchestrator is the session whose name starts with the run id.
