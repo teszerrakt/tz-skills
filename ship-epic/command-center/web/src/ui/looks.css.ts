@@ -4,6 +4,7 @@ import { vars } from "../theme.css";
 const INLINE = "inline-flex";
 
 export const mono = style({ fontFamily: vars.mono, fontSize: 12, color: vars.dim });
+export const codeText = style({ fontFamily: vars.mono, fontSize: "0.93em" });
 /** Text beside an icon */
 export const withIcon = style({ display: INLINE, alignItems: "center", gap: 5 });
 export const iconFixed = style({ display: "block", flex: "none" });

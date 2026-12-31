@@ -23,12 +23,51 @@ export interface Run {
   tickets: RunTicket[];
 }
 
+/** One thing a card shows. At most one field is set */
+export interface Exhibit {
+  /** Its address on the server */
+  image?: string;
+  quote?: string;
+  code?: string;
+  diff?: string;
+  json?: unknown;
+  /** Rows, the first one the header */
+  table?: string[][];
+  html?: string;
+}
+
+/** One of the things a question turns on, such as a frame or a line of the ticket */
+export interface Source extends Exhibit {
+  title: string;
+  /** Its link, or where it is in the code */
+  from: string;
+  note?: string;
+  wide?: boolean;
+}
+
+interface QuestionOption extends Exhibit {
+  label: string;
+  detail: string;
+  /** Its row in a tradeoff table, by column */
+  facts?: Record<string, string>;
+}
+
 export interface Question {
   id: string;
   ticket: string;
   question: string;
-  options: { label: string; detail: string }[];
-  /** Index into options, or -1 for none */
+  /** What it closes, and why it is open */
+  why: string;
+  /** Whether the sources say different things */
+  disagree: boolean;
+  sources: Source[];
+  context: Exhibit[];
+  options: QuestionOption[];
+  /** The role that owns the answer when it is not the user, or empty */
+  owner: string;
+  /** Who the user passed it on to. It stays open */
+  passed: { to: string; at: string } | null;
+  /** Index into options, one past the last for asking the owner, or -1 for none */
   recommended: number;
   because: string;
   example: string;

@@ -118,7 +118,7 @@ guessing.
 - **Ask:** {{command}} — a session runs it to put its own question on screen,
   and it blocks until the answer. `ship-epic/command-center/` does this on any
   machine with Bun: link or copy the folder to `~/.claude/ship-ui/` and name
-  `bun ~/.claude/ship-ui/ship-ui.ts ask …`.
+  `bun ~/.claude/ship-ui/ship-ui.ts ask --ticket <ticket> --card <json>`.
 - **Status:** {{command}} — `bun ~/.claude/ship-ui/ship-ui.ts status …`. A
   session runs it at each step and when it stops. Naming it turns the command
   center on.

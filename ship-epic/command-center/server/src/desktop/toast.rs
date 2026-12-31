@@ -20,6 +20,8 @@ use crate::store::short_id;
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Toast {
     Question(QuestionToast),
+    /// A question to answer on its card, where its sources are.
+    Look(EventToast),
     /// Something stopped and needs the user.
     Stop(EventToast),
     /// Good news, which passes by itself.

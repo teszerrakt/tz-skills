@@ -193,8 +193,9 @@ Never post anywhere automatically. The findings split by audience, and one half 
 ```markdown
 Q1 — On an empty list, show nothing or "no results"?
 
-Context: the ticket says "handle no rows", which reads both ways.
-[frame crop: the empty state as drawn, with its Figma link]
+Context: the ticket reads both ways, and the frame picks one.
+- Ticket, AC 4: "handle no rows"
+- [frame crop: the empty state as drawn, with its Figma link]
 
 Options
 A — Nothing: a blank area, as the ticket's wording implies
@@ -203,7 +204,7 @@ B — Message: says the search worked and found none, as the frame draws
 ✨ Recommendation: B — the frame is the later word
 ```
 
-The row's file, class and both quoted readings stay in the ledger tables above, never in the question. A reader who cannot picture the choice at a glance cannot make it, and deciding it is the only reason the row exists.
+**The question shows every source that disagrees**, labelled and linked: a frame as its own cropped picture, text and code as a one-line quote. When someone else owns the answer, the last option is `Ask the <role>`, such as `Ask the designer`, and picking it leaves the row open. The row's file and class stay in the ledger tables above, never in the question. A reader who cannot picture the choice at a glance cannot make it, and deciding it is the only reason the row exists.
 
 The offer to post goes in that same section, as its last block — never as a line of prose:
 

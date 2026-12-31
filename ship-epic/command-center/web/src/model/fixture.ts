@@ -1,5 +1,5 @@
 import { EMPTY_STATE } from "../wire";
-import type { Checks, Finding, PullRequest, RunTicket, State } from "../wire";
+import type { Checks, Finding, PullRequest, Question, RunTicket, State } from "../wire";
 
 const CHECKS: Checks = {
   ci: "green",
@@ -39,6 +39,28 @@ export function finding(over: Partial<Finding>): Finding {
     outcome: "open",
     at: "2027-01-01T10:00:00Z",
     history: [],
+    ...over,
+  };
+}
+
+/** An open question of ticket A */
+export function question(over: Partial<Question>): Question {
+  return {
+    id: "1",
+    ticket: "A",
+    question: "Go?",
+    why: "",
+    disagree: false,
+    sources: [],
+    context: [],
+    options: [],
+    owner: "",
+    passed: null,
+    recommended: -1,
+    because: "",
+    example: "",
+    askedAt: "2027-01-01T10:00:00Z",
+    answer: null,
     ...over,
   };
 }

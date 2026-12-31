@@ -1,6 +1,7 @@
 //! The commands sessions and the orchestrator run. Each calls the server, starting it when nothing answers yet.
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 use std::{env, fs, thread};
@@ -13,7 +14,8 @@ use crate::attention::Item;
 use crate::config::Config;
 use crate::desktop::open_url::open_url;
 use crate::desktop::process::launch_detached;
-use crate::state::{Answer, AnsweredVia, Decision, Question, Revision, State};
+use crate::pictures;
+use crate::state::{Answer, AnsweredVia, Decision, Exhibit, Question, Revision, State};
 
 pub const COMMANDS: [&str; 11] =
     ["ask", "status", "run", "followup", "watch", "questions", "answer", "revise", "finding", "profiles", "open"];
@@ -124,9 +126,11 @@ impl Client {
     }
 
     fn ask(&self, flags: &Flags) -> Result<()> {
+        let card = flags.get("card").map(|file| self.card(Path::new(file))).transpose()?;
         let body = json!({
             "ticket": flags.get("ticket"),
             "run": flags.get("run"),
+            "card": card,
             "question": flags.get("question"),
             "options": flags.options,
             "recommended": flags.get("recommended").and_then(|index| index.parse::<i64>().ok()).unwrap_or(-1),
@@ -148,6 +152,17 @@ impl Client {
             println!("by: orchestrator\ndecision: {}", answer.dn.unwrap_or_default());
         }
         Ok(())
+    }
+
+    /// The card in this file, its pictures copied to where the server shows them.
+    fn card(&self, file: &Path) -> Result<Value> {
+        let text = fs::read_to_string(file).with_context(|| format!("could not read {}", file.display()))?;
+        let mut card: Value = serde_json::from_str(&text).with_context(|| format!("{} is not JSON", file.display()))?;
+        if card.is_array() {
+            bail!("{} holds a list: ask one question per call", file.display());
+        }
+        pictures::keep(&mut card, file.parent().unwrap_or(Path::new("")), &self.config.pictures_dir())?;
+        Ok(card)
     }
 
     /// Asks again until answered: each request waits 25 s, and the server may restart in between.
@@ -201,9 +216,47 @@ impl Client {
     fn questions(&self) -> Result<()> {
         let state: State = self.get("/api/state")?;
         for question in state.open_questions() {
-            print_question(question);
+            self.print_question(question);
         }
         Ok(())
+    }
+
+    fn print_question(&self, question: &Question) {
+        println!("{} {}: {}", question.id, question.ticket, question.question);
+        if !question.why.is_empty() {
+            println!("  why: {}", question.why);
+        }
+        for source in &question.sources {
+            let shown = source.exhibit.as_ref().map_or_default(|exhibit| self.in_words(exhibit));
+            let note = if source.note.is_empty() { String::new() } else { format!(" ({})", source.note) };
+            println!("  source: {}, {}: {shown}{note}", source.title, source.from);
+        }
+        for (index, option) in (0..).zip(&question.options) {
+            let marker = if index == question.recommended { '*' } else { '-' };
+            let detail = if option.detail.is_empty() { String::new() } else { format!(" | {}", option.detail) };
+            println!("  {marker} {}{detail}", option.label);
+        }
+        if !question.because.is_empty() {
+            println!("  because: {}", question.because);
+        }
+        match &question.passed {
+            Some(passed) => println!("  passed on: waiting for the {}", passed.to),
+            None if question.owner.is_empty() => {}
+            None => println!("  owner: the {}", question.owner),
+        }
+    }
+
+    /// What a source shows, for a reader with no screen: a picture is the path of its file.
+    fn in_words(&self, exhibit: &Exhibit) -> String {
+        match exhibit {
+            Exhibit::Image(address) => {
+                let name = address.rsplit('/').next().unwrap_or_default();
+                self.config.pictures_dir().join(name).display().to_string()
+            }
+            Exhibit::Quote(text) | Exhibit::Code(text) | Exhibit::Diff(text) | Exhibit::Html(text) => text.clone(),
+            Exhibit::Json(value) => value.to_string(),
+            Exhibit::Table(rows) => rows.iter().map(|row| row.join(" | ")).collect::<Vec<_>>().join(" / "),
+        }
     }
 
     fn answer(&self, flags: &Flags) -> Result<()> {
@@ -250,18 +303,6 @@ fn read<T: DeserializeOwned>(mut response: ureq::http::Response<ureq::Body>) -> 
         bail!("{}", reply["error"].as_str().unwrap_or("the server refused it"));
     }
     Ok(serde_json::from_value(reply)?)
-}
-
-fn print_question(question: &Question) {
-    println!("{} {}: {}", question.id, question.ticket, question.question);
-    for (index, option) in (0..).zip(&question.options) {
-        let marker = if index == question.recommended { '*' } else { '-' };
-        let detail = if option.detail.is_empty() { String::new() } else { format!(" | {}", option.detail) };
-        println!("  {marker} {}{detail}", option.label);
-    }
-    if !question.because.is_empty() {
-        println!("  because: {}", question.because);
-    }
 }
 
 /// A decision by its number (D3) within a run, or by its id.

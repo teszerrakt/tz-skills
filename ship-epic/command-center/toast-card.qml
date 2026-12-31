@@ -11,7 +11,7 @@ Window {
     readonly property var spec: JSON.parse(Qt.application.arguments[Qt.application.arguments.length - 1])
     readonly property bool isQuestion: spec.kind === "question"
     readonly property bool isSmall: spec.kind === "good" || spec.kind === "waiting"
-    readonly property color signalColor: ({ question: "#F5A623", waiting: "#F5A623", stop: "#FF6166", good: "#45D483" })[spec.kind] || "#8F8F8F"
+    readonly property color signalColor: ({ question: "#F5A623", look: "#F5A623", waiting: "#F5A623", stop: "#FF6166", good: "#45D483" })[spec.kind] || "#8F8F8F"
 
     // Room around the card for its shadow; the shadow room also keeps the card off the screen's edge.
     readonly property int shadowRoom: 18

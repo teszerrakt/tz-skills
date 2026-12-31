@@ -7,6 +7,7 @@ import type {
   StopReason,
   Worker,
 } from "../wire";
+import { forUser, withOthers } from "./questions";
 import { joined } from "./status";
 import type { Status, Tone } from "./status";
 
@@ -178,6 +179,16 @@ function mergeStatus(open: OpenPr): Status {
     : BOT_STATUS[bot];
 }
 
+/** Where a stopped worker's question is now: with the user, or with the role it was passed on to */
+function phaseStatus(state: State, id: string, phase: Phase): Status {
+  const isMine = ({ ticket }: { ticket: string }) => ticket === id;
+  const passed = withOthers(state).find((question) => isMine(question))?.passed;
+  if (phase !== "question" || !passed || forUser(state).some((question) => isMine(question))) {
+    return PHASE_STATUS[phase];
+  }
+  return { word: `waiting for the ${passed.to}`, tone: "wait" };
+}
+
 function fromPlan(state: State, plan: Plan): Ticket {
   const phase = phaseOf(state, plan.ticket);
   const worker = state.workers[plan.ticket];
@@ -191,7 +202,7 @@ function fromPlan(state: State, plan: Plan): Ticket {
     after: plan.after,
     url: plan.url,
     pr: state.prs[plan.ticket],
-    status: PHASE_STATUS[phase],
+    status: phaseStatus(state, plan.ticket, phase),
     step: step || 0,
     steps: steps || DEFAULT_STEPS,
     review: phase === "done" ? lateReview(state, plan.ticket) : undefined,

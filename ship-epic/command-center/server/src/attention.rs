@@ -21,6 +21,11 @@ pub fn attention(state: &State, quiet_after: Duration, at: Timestamp) -> Vec<Ite
         key: format!("q:{}", question.id),
         line: format!("question {} from {}: {}", question.id, question.ticket, question.question),
     });
+    let passed = state.open_questions().filter_map(|question| {
+        let to = &question.passed.as_ref()?.to;
+        let (id, ticket) = (&question.id, &question.ticket);
+        Some(Item { key: format!("passed:{id}"), line: format!("passed {id}: {ticket} waits for the {to}; the rest of the run goes on") })
+    });
     let workers = state.workers.iter().flat_map(|(ticket, worker)| {
         let look = Look { state, ticket, worker, pr: state.prs.get(ticket), at };
         let mut items = look.finished_but_needed();
@@ -31,7 +36,7 @@ pub fn attention(state: &State, quiet_after: Duration, at: Timestamp) -> Vec<Ite
         items.extend(look.quiet(quiet_after));
         items
     });
-    questions.chain(workers).collect()
+    questions.chain(passed).chain(workers).collect()
 }
 
 /// One worker, with what GitHub says about its PR.

@@ -5,7 +5,7 @@ import { Header } from "./header";
 import { Middle } from "./middle";
 import { RunPanel } from "./run-panel";
 import { follow } from "./store/live";
-import { followAddress, keepTime, past, shown } from "./store/view";
+import { followAddress, keepTime, past, shown, waiting } from "./store/view";
 import { setFavicon, windowTitle } from "./window";
 import { WorkersPanel } from "./workers-panel";
 
@@ -27,13 +27,12 @@ function useServer(): void {
 function useWindow(): void {
   createEffect(
     () => {
-      const state = shown();
-      const waiting = state?.questions.filter((question) => question.answer === null).length ?? 0;
-      return { waiting, run: state?.run ?? null, isPast: past() !== null };
+      const run = shown()?.run ?? null;
+      return { run, count: waiting(), isPast: past() !== null };
     },
-    ({ waiting, run, isPast }) => {
-      document.title = windowTitle(waiting, run, isPast);
-      setFavicon(waiting > 0);
+    ({ run, count, isPast }) => {
+      document.title = windowTitle(count, run, isPast);
+      setFavicon(count > 0);
     },
   );
 }

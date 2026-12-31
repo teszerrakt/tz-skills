@@ -2,6 +2,7 @@
 //! sessions call. ship-ui.ts downloads it and passes every command through.
 
 mod attention;
+mod cards;
 mod client;
 mod config;
 mod decisions;
@@ -10,6 +11,7 @@ mod fields;
 mod findings;
 mod github;
 mod page;
+mod pictures;
 mod questions;
 mod refusal;
 mod runs;

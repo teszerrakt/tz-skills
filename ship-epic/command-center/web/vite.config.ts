@@ -14,6 +14,9 @@ export default defineConfig({
     port: DEV_PORT,
     strictPort: true,
     /** The server refuses a post from another origin, so the dev page posts as if the server had sent it */
-    proxy: { "/api": { target: SERVER, headers: { origin: SERVER } } },
+    proxy: {
+      "/api": { target: SERVER, headers: { origin: SERVER } },
+      "/pictures": { target: SERVER },
+    },
   },
 });

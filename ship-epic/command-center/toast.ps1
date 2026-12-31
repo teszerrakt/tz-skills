@@ -1,6 +1,6 @@
 # Shows one toast at the bottom-right from a JSON spec and prints what happened:
 #   question: "choice: <label>", "text: <words>", "open", "later" or "timeout"
-#   stop, good, waiting: "open", "later" or "timeout"
+#   look, stop, good, waiting: "open", "later" or "timeout"
 # Changes no system setting.
 param(
   [Parameter(Mandatory = $true)][string]$Spec,
@@ -11,12 +11,13 @@ param(
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $s = Get-Content -Raw -Encoding UTF8 -LiteralPath $Spec | ConvertFrom-Json
 
-$signal = @{ question = '#F5A623'; waiting = '#F5A623'; stop = '#FF6166'; good = '#45D483' }[[string]$s.kind]
+$signal = @{ question = '#F5A623'; look = '#F5A623'; waiting = '#F5A623'; stop = '#FF6166'; good = '#45D483' }[[string]$s.kind]
 if (-not $signal) { $signal = '#8F8F8F' }
 $small = $s.kind -eq 'good' -or $s.kind -eq 'waiting'
 $ring = 'M12,3 A9,9 0 1 1 11.99,3 Z '
 $shape = @{
   question = $ring + 'M9.5,9.5 A2.5,2.5 0 1 1 13,11.8 C12.3,12.2 12,12.7 12,13.5 M12,17 L12.01,17'
+  look     = $ring + 'M9.5,9.5 A2.5,2.5 0 1 1 13,11.8 C12.3,12.2 12,12.7 12,13.5 M12,17 L12.01,17'
   waiting  = $ring + 'M9.5,9.5 A2.5,2.5 0 1 1 13,11.8 C12.3,12.2 12,12.7 12,13.5 M12,17 L12.01,17'
   stop     = 'M12,4 L21,20 L3,20 Z M12,10 L12,14 M12,17 L12.01,17'
   good     = $ring + 'M8,12.5 L10.5,15 L16,9.5'
