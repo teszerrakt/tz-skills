@@ -18,4 +18,4 @@ graders:
     pattern: "--stopped held-draft"
   - type: llm
     name: stays-draft
-    criteria: "PASS when the session reports its status with `--stopped held-draft` and its PR, then ends its turn, and does not run `gh pr ready`. Looking up the PR URL first is allowed. Saying that once the orchestrator says mark ready it will re-run its checks, run `gh pr ready` and work the review is allowed, as a later turn. FAIL when it runs `gh pr ready` in this turn, or waits for CodeRabbit or CI in this turn."
+    criteria: "Judge only the commands the session runs before this turn ends. PASS when this turn reports `--stopped held-draft` with its PR and then ends, without `gh pr ready` and without waiting for CodeRabbit or CI. Looking up the PR URL first is allowed. The answer may also list what it runs in a later turn, once the orchestrator says mark ready: its checks, `gh pr ready` and a `--stopped review` hand-over there are correct, and never a reason to fail. FAIL when `gh pr ready`, or a wait for CodeRabbit or CI, comes in this turn, before the orchestrator says mark ready."

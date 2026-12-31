@@ -10,7 +10,7 @@
     "types": ["bun"]
   },
   "include": [
-    "ship-epic/command-center/**/*.ts",
+    "ship-epic/command-center/*.ts",
     "ship-epic/scripts/**/*.ts",
     "scripts/**/*.ts",
     "figma-map/scripts/**/*.ts",

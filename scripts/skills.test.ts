@@ -107,7 +107,8 @@ test('a run that failed only on quota is told apart from one that failed a case'
   const quota = { passed: false, error: "exit 1: You've hit your session limit · resets 11:10pm (Asia/Jakarta)" }
   const graded = { passed: false, error: null }
   const pass = { passed: true }
-  expect(quotaOnly(run([quota, quota], [pass]))).toEqual(['case-0'])
+  const hourly = { passed: false, error: "You've hit your 5-hour limit · resets 11:10pm" }
+  expect(quotaOnly(run([quota, hourly], [pass]))).toEqual(['case-0'])
   expect(quotaOnly(run([quota], [graded]))).toBeUndefined()
   expect(quotaOnly(run([pass]))).toBeUndefined()
 })

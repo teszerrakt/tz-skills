@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Worker and orchestrator side of the command center.
+// Runs the command center's binary, and downloads it the first time a version is needed.
 //   ask      --ticket T --question Q --option "Label|what I see" ... [--recommended 0]
 //            [--because "..."] [--example "..."] [--run EPIC]
 //            Blocks until answered. Prints "choice: <label>" and/or "text: <words>",
@@ -24,209 +24,76 @@
 //   profiles [--set "~/.claude,~/.claude-work"]   Prints, or sets, the Claude config folders sessions are
 //            read from. --set "" goes back to the server's own profile. The page's Profiles button does the same.
 //   open     Opens the command center in the browser.
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
-import { ORIGIN } from './src/config.ts'
-import { openUrl } from './src/desktop/open-url.ts'
-import { launchDetached } from './src/desktop/process.ts'
-import type { Answer, Decision, Question, Revision, State } from './src/types.ts'
 
-type Flags = Record<string, string | undefined>
+const RELEASES = 'https://github.com/teszerrakt/tz-skills/releases/download'
+const BIN_DIR = path.join(os.homedir(), '.claude/orchestrate/ui/bin')
 
-/** Every --name value pair. --option may repeat, so its values are kept apart, in order. */
-function parseFlags(argv: string[]): { flags: Flags; options: string[] } {
-  const flags: Flags = {}
-  const options: string[] = []
-  for (let i = 0; i < argv.length; i += 2) {
-    const name = argv[i].replace(/^--/, '')
-    const value = argv[i + 1]
-    if (name === 'option') options.push(value)
-    else flags[name] = value
-  }
-  return { flags, options }
+/** The release file for each machine the workflow builds for. */
+const ASSETS: Record<string, string> = {
+  'linux-x64': 'ship-ui-linux-x64',
+  'darwin-arm64': 'ship-ui-darwin-arm64',
+  'win32-x64': 'ship-ui-windows-x64.exe',
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+export function assetFor(machine: string): string {
+  const asset = ASSETS[machine]
+  if (!asset) throw new Error(`no binary is built for ${machine}; build one and name it in SHIP_UI_BIN (see README.md)`)
+  return asset
+}
 
-async function serverIsUp(): Promise<boolean> {
+/** The version this checkout's server has, which names its release. */
+export function versionIn(cargoToml: string): string {
+  const version = /^version = "(.+)"$/m.exec(cargoToml)?.[1]
+  if (!version) throw new Error('server/Cargo.toml names no version')
+  return version
+}
+
+async function fetchFile(url: string): Promise<Buffer> {
+  const response = await fetch(url)
+  if (response.status === 404) throw new Error(`${url} does not exist yet; the release builds for a few minutes after a merge`)
+  if (!response.ok) throw new Error(`${url} answered ${response.status}`)
+  return Buffer.from(await response.arrayBuffer())
+}
+
+/** The binary's path, after downloading it when this version is not here yet. */
+export async function install(version: string, asset: string, binDir = BIN_DIR, releases = RELEASES): Promise<string> {
+  const binary = path.join(binDir, `ship-ui-${version}${path.extname(asset)}`)
+  if (fs.existsSync(binary)) return binary
+
+  console.error(`ship-ui: downloading the command center ${version}`)
+  const release = `${releases}/command-center-v${version}`
+  const [bytes, sums] = await Promise.all([fetchFile(`${release}/${asset}`), fetchFile(`${release}/SHA256SUMS`)])
+  const sum = createHash('sha256').update(bytes).digest('hex')
+  if (!sums.toString().split('\n').includes(`${sum}  ${asset}`)) throw new Error(`${asset} does not match its checksum; run it again`)
+
+  fs.mkdirSync(binDir, { recursive: true })
+  // Renamed into place, so two sessions that start together never run half a file.
+  const partial = `${binary}.${process.pid}`
+  fs.writeFileSync(partial, bytes, { mode: 0o755 })
+  fs.renameSync(partial, binary)
+  return binary
+}
+
+function run(binary: string, args: string[]): never {
+  // The binary takes this process over, so whoever stops `ask` or `watch` stops the binary itself.
+  if (process.platform !== 'win32' && process.execve) process.execve(binary, [binary, ...args], process.env)
+  const { status, error } = spawnSync(binary, args, { stdio: 'inherit' })
+  if (error) throw error
+  process.exit(status ?? 1)
+}
+
+if (import.meta.main) {
   try {
-    return (await fetch(`${ORIGIN}/api/state`)).ok
-  } catch {
-    return false
-  }
-}
-
-/** Starts the server if nothing answers yet; the first command that needs it starts it. */
-async function ensureServer(): Promise<void> {
-  if (await serverIsUp()) return
-  launchDetached([process.execPath, path.join(import.meta.dir, 'server.ts')])
-  for (let attempt = 0; attempt < 20; attempt++) {
-    await sleep(250)
-    if (await serverIsUp()) return
-  }
-  throw new Error(`command center did not start on ${ORIGIN}`)
-}
-
-async function get<T>(pathname: string): Promise<T> {
-  return (await fetch(`${ORIGIN}${pathname}`)).json() as Promise<T>
-}
-
-async function post<T>(pathname: string, body: unknown): Promise<T> {
-  const response = await fetch(`${ORIGIN}${pathname}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  const reply = await response.json()
-  if (!response.ok) throw new Error(reply.error || response.statusText)
-  return reply as T
-}
-
-const commands: Record<string, (flags: Flags, options: string[]) => Promise<void>> = {
-  async ask(flags, options) {
-    const { id } = await post<{ id: string }>('/api/questions', {
-      ticket: flags.ticket,
-      run: flags.run,
-      question: flags.question,
-      options,
-      recommended: flags.recommended === undefined ? -1 : Number(flags.recommended),
-      because: flags.because,
-      example: flags.example,
-    })
-    console.error(`asked ${id}, waiting at ${ORIGIN}/#${id}`)
-    printAnswer(await waitForAnswer(id))
-  },
-
-  async status(flags) {
-    const { revisions } = await post<{ revisions: Revision[] }>('/api/status', flags)
-    console.log('ok')
-    for (const revision of revisions) {
-      const note = revision.note ? `. Note: ${revision.note}` : ''
-      console.log(`revised: "${revision.question}" was "${revision.was}", now "${revision.choice}"${note}`)
-    }
-  },
-
-  async run(flags) {
-    if (!flags.file) throw new Error('--file is required')
-    await post('/api/run', JSON.parse(fs.readFileSync(flags.file, 'utf8')))
-    console.log('ok')
-  },
-
-  async followup(flags) {
-    await post('/api/followups', flags)
-    console.log('ok')
-  },
-
-  // Runs until killed, printing each thing to act on once. Meant for a background monitor.
-  async watch(flags) {
-    const printed = new Set<string>()
-    const everyMs = Number(flags.every || 30) * 1000
-    for (;;) {
-      try {
-        await ensureServer()
-        for (const item of await get<{ key: string; line: string }[]>('/api/attention')) {
-          if (printed.has(item.key)) continue
-          printed.add(item.key)
-          console.log(item.line)
-        }
-      } catch {
-        // The server restarts on the next pass.
-      }
-      await sleep(everyMs)
-    }
-  },
-
-  async questions() {
-    const state = await get<State>('/api/state')
-    for (const question of state.questions.filter((q) => !q.answer)) printQuestion(question)
-  },
-
-  async answer(flags) {
-    if (flags.as !== 'orchestrator') {
-      throw new Error('answer is for the orchestrator alone: pass --as orchestrator. The user answers on the page.')
-    }
-    if (!flags.id) throw new Error('--id is required')
-    const answer = await post<Answer>(`/api/questions/${flags.id}/answer`, { choice: flags.choice, note: flags.note, as: 'orchestrator' })
-    console.log(`ok ${answer.choice || answer.note}`)
-  },
-
-  async revise(flags) {
-    const state = await get<State>('/api/state')
-    const decision = findDecision(state.decisions, flags.decision || '', flags.run)
-    if (!decision) throw new Error(`no decision ${flags.decision}`)
-    await post(`/api/decisions/${decision.id}/revise`, { choice: flags.choice, note: flags.note })
-    console.log(`ok ${decision.dn || decision.id} is now ${flags.choice}`)
-  },
-
-  async finding(flags) {
-    await post('/api/findings', flags)
-    console.log('ok')
-  },
-
-  async profiles(flags) {
-    if (flags.set !== undefined) await post('/api/settings', { profiles: flags.set.split(',') })
-    const { profiles } = await get<State>('/api/state')
-    console.log(profiles.length ? profiles.join('\n') : 'none set: sessions are read from the profile the server started under')
-  },
-
-  async open() {
-    openUrl(ORIGIN)
-    console.log(ORIGIN)
-  },
-}
-
-/** Asks again until answered: each request waits 25 s, and the server may restart in between. */
-async function waitForAnswer(questionId: string): Promise<Answer> {
-  for (;;) {
-    try {
-      await ensureServer()
-      const reply = await get<Answer | { pending: true } | { error: string }>(`/api/questions/${questionId}/wait`)
-      if ('pending' in reply) continue
-      if ('error' in reply) throw new Error(reply.error)
-      return reply
-    } catch (error) {
-      if (/no such question/.test(String((error as Error).message))) throw error
-      await sleep(2000)
-    }
-  }
-}
-
-function printAnswer(answer: Answer): void {
-  if (answer.choice) console.log(`choice: ${answer.choice}`)
-  if (answer.note) console.log(`text: ${answer.note}`)
-  if (answer.via === 'orchestrator') {
-    console.log('by: orchestrator')
-    console.log(`decision: ${answer.dn}`)
-  }
-}
-
-function printQuestion(question: Question): void {
-  console.log(`${question.id} ${question.ticket}: ${question.question}`)
-  question.options.forEach((option, index) => {
-    const marker = index === question.recommended ? '*' : '-'
-    console.log(`  ${marker} ${option.label}${option.detail ? ` | ${option.detail}` : ''}`)
-  })
-  if (question.because) console.log(`  because: ${question.because}`)
-}
-
-/** A decision by its number (D3) within a run, or by its id. */
-function findDecision(decisions: Decision[], name: string, runId?: string): Decision | undefined {
-  return decisions.find((d) => d.dn === name && (!runId || d.run === runId)) ?? decisions.find((d) => d.id === name)
-}
-
-const [commandName, ...rest] = process.argv.slice(2)
-const command = commands[commandName]
-
-if (!command) {
-  console.error(`usage: ship-ui.ts ${Object.keys(commands).join('|')} [--flags]`)
-  process.exitCode = 2
-} else {
-  try {
-    await ensureServer()
-    const { flags, options } = parseFlags(rest)
-    await command(flags, options)
+    const version = versionIn(fs.readFileSync(path.join(import.meta.dir, 'server/Cargo.toml'), 'utf8'))
+    const binary = process.env.SHIP_UI_BIN || (await install(version, assetFor(`${process.platform}-${process.arch}`)))
+    run(binary, process.argv.slice(2))
   } catch (error) {
-    console.error(`ship-ui: ${(error as Error).message}`)
-    process.exitCode = 1
+    console.error(`ship-ui: ${error instanceof Error ? error.message : error}`)
+    process.exit(1)
   }
 }

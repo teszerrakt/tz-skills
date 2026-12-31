@@ -1,5 +1,5 @@
 // The Linux card: toast.ps1's design in QML, pinned to the bottom-right corner by layer-shell-qt.
-// Run by toast-card.ts, which passes the spec as the last argument and reads the answer from the log.
+// Run by server/src/desktop/card.rs, which passes the spec as the last argument and reads the answer from the log.
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Window

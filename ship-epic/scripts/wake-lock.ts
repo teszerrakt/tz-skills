@@ -2,7 +2,7 @@
 // Keeps the machine awake, never the display, until the given pid exits.
 //   bun wake-lock.ts [--pid N] [--hours 12]
 // Without --pid it holds for the nearest process above it whose command line names claude.
-import { findClaudeAncestor, holdAwake, isRunning } from '../command-center/src/desktop/awake.ts'
+import { findClaudeAncestor, holdAwake, isRunning } from './awake.ts'
 
 const POLL_MS = 15_000
 

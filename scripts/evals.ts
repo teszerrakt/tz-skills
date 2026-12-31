@@ -4,8 +4,9 @@
 //   bun run evals --all           every case
 //   bun run evals --base <ref>    diff against another ref
 // Other flags pass through to `claude plugin eval` (e.g. --case <glob>, --runs 1).
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { affected, loadPlugin } from './skills.ts'
 
 const root = resolve(import.meta.dir, '..')
@@ -53,7 +54,7 @@ type Arm = { passed: boolean; error?: string | null }
 type Result = { cases: { name: string; arms: Record<string, Arm[]> }[] }
 
 // The error a run gets when the Claude login is out of quota, e.g. "You've hit your session limit · resets 11:10pm".
-const QUOTA = /hit your \w+ limit/i
+const QUOTA = /hit your [\w-]+ limit/i
 
 /** The cases that failed only because the login ran out of quota, or undefined when any failure is a real one. */
 export function quotaOnly(result: Result): string[] | undefined {
@@ -62,8 +63,24 @@ export function quotaOnly(result: Result): string[] | undefined {
   return failed.length && !real ? failed.map((c) => c.name) : undefined
 }
 
+const RESULTS = 'evals/results'
+
+/**
+ * A copy of the files git tracks or would track. The eval tool refuses a plugin that holds a hard link,
+ * and Cargo and Bun fill their ignored folders with them.
+ */
+function copyOfPlugin(): string {
+  const copy = mkdtempSync(join(tmpdir(), 'tz-skills-evals-'))
+  for (const file of git('ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0')) {
+    if (!file || !existsSync(join(root, file))) continue
+    mkdirSync(dirname(join(copy, file)), { recursive: true })
+    copyFileSync(join(root, file), join(copy, file))
+  }
+  return copy
+}
+
 function latestResult(since: Date): Result | undefined {
-  const dir = join(root, 'evals', 'results')
+  const dir = join(root, RESULTS)
   if (!existsSync(dir)) return undefined
   const file = join(dir, readdirSync(dir).toSorted().at(-1) ?? '', 'aggregate-result.json')
   if (!existsSync(file)) return undefined
@@ -90,13 +107,16 @@ if (import.meta.main) {
   console.log(`Skills changed or affected: ${skills.join(', ')}`)
   console.log(`Cases: ${cases.map(([name]) => name).join(', ')}\n`)
 
+  const copy = copyOfPlugin()
   // --scaffold copies each case's fixture/ into its workspace; the scaffold scripts are this repo's own.
-  const command = ['claude', 'plugin', 'eval', root, '--ablation', 'none', '--no-publish', '--trust-plugin', '--scaffold']
+  const command = ['claude', 'plugin', 'eval', copy, '--ablation', 'none', '--no-publish', '--trust-plugin', '--scaffold']
   // The default Haiku judge failed correct long answers; a flaky judge blocks a push as surely as a regression.
   command.push('--judge-model', 'sonnet', '--threshold', '1', '--concurrency', '4')
   command.push(...skills.flatMap((s) => ['--tag', s]), ...args)
   const started = new Date()
-  const run = Bun.spawnSync(command, { cwd: root, stdio: ['inherit', 'inherit', 'inherit'] })
+  const run = Bun.spawnSync(command, { cwd: copy, stdio: ['inherit', 'inherit', 'inherit'] })
+  if (existsSync(join(copy, RESULTS))) cpSync(join(copy, RESULTS), join(root, RESULTS), { recursive: true })
+  rmSync(copy, { recursive: true, force: true })
   const result = run.exitCode === 0 ? undefined : latestResult(started)
   const skipped = result && quotaOnly(result)
   if (skipped) {

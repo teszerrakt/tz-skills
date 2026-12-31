@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { resolve } from 'node:path'
-import { shipped, unbumped } from './versions.ts'
+import { binary, shipped, unbumped, version } from './versions.ts'
 
 const plugins = [
   { name: 'tz-skills', manifest: '.claude-plugin/plugin.json', paths: ['ship', 'agents'] },
@@ -26,4 +26,16 @@ test('the repo-rooted plugin ships its skills and agents; a sub-folder plugin sh
   expect(own?.paths).toContain('agents')
   expect(own?.paths).not.toContain('scripts')
   expect(media?.paths).toEqual(['plugins/show-media'])
+})
+
+test("the command center's binary needs its own bump for a change in the page or the server, not in its docs", () => {
+  const page = ['ship-epic/command-center/web/src/app.tsx']
+  expect(unbumped([binary], page, was('1.0.0'), () => '1.0.0')).toEqual(['command center'])
+  expect(unbumped([binary], page, was('1.0.0'), () => '1.0.1')).toEqual([])
+  expect(unbumped([binary], ['ship-epic/command-center/README.md'], was('1.0.0'), () => '1.0.0')).toEqual([])
+})
+
+test('a version is read from plugin.json and from Cargo.toml', () => {
+  expect(version('{ "version": "0.2.0" }')).toBe('0.2.0')
+  expect(version('[package]\nversion = "1.0.0"\n\n[dependencies]\nureq = { version = "3" }\n')).toBe('1.0.0')
 })
