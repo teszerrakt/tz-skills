@@ -302,12 +302,14 @@ Measured on the runs before the change:
   holding both.
 
 Step 8 has no round limit: it repeats until a fresh reviewer finds no `blocker`
-and no `major`. Two rules keep it finite. The brief lists the shapes already
-settled, so a new reviewer cannot reverse an old fix on taste, and a finding that
-returns after two fixes goes to the user.
+or `major` that still stands. Three rules keep it finite. An out-of-scope finding
+does not count, since nothing in the run will fix it. The brief lists what earlier
+rounds settled, so a new reviewer cannot reverse an old fix on taste. A finding
+that returns after two fixes, or after a reviewer dropped it, goes to the user.
 
 Spec review is untouched. It is the check for changes nobody asked for, which is
-why steps 7 and 8 edit only files the diff already touches.
+why steps 7 and 8 edit only files the diff already touches. Step 8 may also move
+code the diff adds into a new file: that code is the ticket's own work.
 
 Both texts are **copied, not installed**: a run on another machine has no Cursor
 skills, and the review skill cannot be invoked by a model at all. The copies stay

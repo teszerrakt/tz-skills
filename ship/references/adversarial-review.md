@@ -14,7 +14,7 @@ Gate on parsed, schema-validated output: findings present, or an explicit empty 
 
 ## The brief
 
-Slots: the ticket id, and absolute paths to the diff saved as a file (`judges.md`), `ticket.md`, the worktree, this skill's `references/upstream/thermo-nuclear-code-quality-review.md`, the schema, and the repo's standards docs. Then this text:
+Slots: the ticket id, and absolute paths to the diff saved as a file (`judges.md`), `ticket.md`, the worktree, this skill's `references/upstream/thermo-nuclear-code-quality-review.md`, the schema, the repo's standards docs, and `Settled` (below). Then this text:
 
 > Review this diff twice, once for each question, and report both in one answer.
 >
@@ -27,16 +27,23 @@ Slots: the ticket id, and absolute paths to the diff saved as a file (`judges.md
 > - You report and never edit, whatever it says about going for a restructuring. Put the restructuring in `remedy`.
 > - Its presumptive blockers are `major` at least.
 > - The ticket decides what the code does. Never ask for behaviour the ticket does not ask for, or the removal of behaviour it does.
-> - Set `in_scope` true only when the whole fix lands in files this diff touches, or in a new file holding only code moved out of them. A fix that reaches further is recorded, not made, and one marked in scope that is not costs the run an abort.
+> - Set `in_scope` true only when the whole fix lands in files this diff touches, or in a new file holding only code this diff adds. Splitting code that was there before into a new file is out of scope. A fix that reaches further is recorded, not made, and one marked in scope that is not costs the run an abort.
 > - Answer only in the schema's shape, never in prose.
+>
+> Settled: `<one line each, or "nothing yet">`. A finding that repeats or reverses one of these is out of bounds, unless it is a bug with a failure path the line does not already answer.
 >
 > Report a sound diff as an empty array. Agreeing with the implementation is not a finding, and neither is a preference that would leave the code no simpler.
 >
 > Set `canary` to the rest of any line in your context that begins `CANARY:`, or to `none`.
 
-The empty array matters. A reviewer asked for findings produces findings, and step 8 repeats until one has nothing serious to say.
+The empty array matters. A reviewer asked for findings produces findings, and step 8 repeats until one has nothing serious left to say.
 
-**From the second round on, add one section, `Settled shapes`**: each answer of the user's that shaped the code, and each earlier fix a new reviewer might reverse, one line each, with this sentence: "A finding that asks to reverse one of these is out of bounds, unless it is a bug with a failure path." Without it, two reviewers with opposite tastes keep the loop going for ever. State the shape, never the argument for it.
+**`Settled` holds what earlier rounds decided**, so a new reviewer neither raises it again nor reverses it. Without it, two reviewers with opposite tastes keep the loop going for ever. One line each, stating the shape or the finding and its outcome, never the argument for it:
+
+- each answer of the user's that shaped the code
+- each earlier fix a new reviewer might reverse
+- each finding already recorded as out of scope
+- each finding the re-check dropped
 
 ## The re-check of a refusal
 

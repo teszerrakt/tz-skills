@@ -193,13 +193,13 @@ One fresh reviewer judges code quality and hunts bugs, and this is the last phas
 
 **Gate on the parsed findings, never on the exit code.** A blocked review has exited 0 with nothing reviewed.
 
-**Repeat until a fresh reviewer returns no `blocker` and no `major`.** Each round: fix every `blocker` and `major`, and every `minor` that leaves the code better; run step 4's commands; save the new diff; spawn a new reviewer on it, never one that has already reviewed. There is no round limit. Fix the last round's worthwhile minors and re-run step 4's commands without another review.
+**Repeat until a fresh reviewer returns no `blocker` or `major` that still stands.** One stands unless it is out of scope, the re-check dropped it, or the user ruled on it. Each round: fix every one that stands, and every in-scope `minor` that leaves the code better; add what this round settled to the brief's `Settled` slot; run step 4's commands; save the new diff; spawn a new reviewer on it, never one that has already reviewed. There is no round limit. Fix the last round's worthwhile minors and re-run step 4's commands without another review.
 
 **A fix is applied only in scope** — the schema's `in_scope` field says which. Everything else goes through 11b's admission bar: a real bug a user can hit becomes a follow-up, and the rest one line under `Considered, not proposed`. `/tz-skills:spec-review` returns `BLOCK` on any stray, and a fix outside the ticket's scope is a stray, so an unscoped reviewer would make the run strangle itself on its own best findings.
 
-**Never drop an in-scope `blocker` or `major` on your own word.** One that is factually wrong goes back once for the re-check in `adversarial-review.md`; it is refused only if the reviewer drops it. One whose fix would break the ticket, the design or a repo rule goes to the user as a question, in step 1's shape, naming what it would break. So does one that comes back after two fixes. An unanswered question is abort 3. A `minor` may be refused outright.
+**Never drop an in-scope `blocker` or `major` on your own word.** One that is factually wrong goes back once for the re-check in `adversarial-review.md`; it is refused only if the reviewer drops it. One whose fix would break the ticket, the design or a repo rule goes to the user as a question, in step 1's shape, naming what it would break. So does one that comes back after two fixes, or after the re-check dropped it. Record the answer before the next round where step 9 reads it: `ticket.md`'s `## Decisions`, its own row in `rows.json`, and a commit message. An unanswered question is abort 3. A `minor` may be refused outright.
 
-Done when a fresh reviewer has returned no in-scope `blocker` or `major`, and every other finding is fixed, recorded as a follow-up or a `Considered, not proposed` line, or refused with a stated reason that step 11 carries into the body.
+Done when a fresh reviewer has returned no `blocker` or `major` that still stands, and every other finding is fixed, recorded as a follow-up or a `Considered, not proposed` line, or refused with a stated reason that step 11 carries into the body.
 
 ### 9. Spec review — last, so it audits everything above
 
@@ -257,7 +257,7 @@ Done when CI is green and either the `CodeRabbit` check reads `Review completed`
 
 ## Aborts
 
-Each stops the run with a report. Aborts 1–2 fire before step 4b and leave **no PR**. Every later abort leaves the draft with one line in the body saying why; aborts 7 and 10 fire after promotion, so the PR first goes back to draft (`gh pr ready <n> --undo`). A ready PR always means every phase passed. It does not mean reviewed: only `Review completed` with every thread answered does.
+Each stops the run with a report. An abort before step 4b leaves **no PR**. Every later one, abort 2 from step 7 or 8 included, leaves the draft with one line in the body saying why; aborts 7 and 10 fire after promotion, so the PR first goes back to draft (`gh pr ready <n> --undo`). A ready PR always means every phase passed. It does not mean reviewed: only `Review completed` with every thread answered does.
 
 | # | Condition |
 |---|---|

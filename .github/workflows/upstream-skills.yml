@@ -23,7 +23,9 @@ jobs:
       - name: Copy the latest text
         id: copy
         run: |
-          bun scripts/upstream.ts | tee changed.txt
+          # No pipe: this shell has no pipefail, so a failed fetch would read as "every copy is current".
+          bun scripts/upstream.ts > changed.txt
+          cat changed.txt
           # The branch is named after the text, so a version already proposed, open or closed, is not proposed twice.
           branch="upstream-skills-$(cat ship/references/upstream/* | sha256sum | cut -c1-12)"
           if [ ! -s changed.txt ]; then
@@ -68,8 +70,9 @@ jobs:
             echo
             echo "[History upstream](https://github.com/cursor/plugins/commits/main/cursor-team-kit/skills)"
           } > body.md
-          # The pre-push hook bun install set up runs the evals.
-          git push --no-verify origin "$BRANCH"
+          # --no-verify: the pre-push hook bun install set up runs the evals.
+          # --force: a run whose `gh pr create` failed left this branch behind, and no pull request uses it.
+          git push --force --no-verify origin "$BRANCH"
           gh pr create --base main --head "$BRANCH" --title "chore(ship): copy Cursor's latest review skills" --body-file body.md
         env:
           BRANCH: ${{ steps.copy.outputs.branch }}

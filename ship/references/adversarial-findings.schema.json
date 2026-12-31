@@ -47,7 +47,7 @@
           },
           "in_scope": {
             "type": "boolean",
-            "description": "True when the whole fix lands in files this diff already touches, or in a new file holding only code moved out of them. False routes the finding to a follow-up or a `Considered, not proposed` line instead of being fixed."
+            "description": "True when the whole fix lands in files this diff already touches, or in a new file holding only code this diff adds. False routes the finding to a follow-up or a `Considered, not proposed` line instead of being fixed."
           }
         }
       }
