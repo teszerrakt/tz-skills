@@ -2,6 +2,7 @@
 // switch, crop viewer, review marks and comments. render.ts fills the content between them.
 // The rail, theme switch, review checkbox and crop viewer are ui-sdk elements, loaded from browser/web.js, which
 // references/publish.md ships beside the page: the Artifact CSP refuses scripts from ui-sdk.dev.
+import { QUESTION_CSS } from './question-cards.ts'
 
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
@@ -24,6 +25,7 @@ export function pageHead(title: string): string {
   --con-bg: #fff1dc; --con-fg: #7a4a00; --nd-bg: #efefef; --nd-fg: #4d4d4d;
   --get-bg: #e3f5e9; --get-fg: #116329; --post-bg: #e5edff; --post-fg: #1d3f9e; --put-bg: #fff0d9; --put-fg: #8a4b00;
   --patch-bg: #f1e8ff; --patch-fg: #5b2a9e; --del-bg: #fde7e7; --del-fg: #a11d1d;
+  --mark: #c2410c;
   --serif: 'Source Serif 4', Georgia, 'Times New Roman', serif;
   --sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: ui-monospace, Menlo, Consolas, monospace;
@@ -83,6 +85,18 @@ main { min-width: 0; padding-block: 40px 120px; container-type: inline-size; }
   .toc-toggle { display: none; }
   .rail .rail-panel, .rail:not([data-ready]) .rail-panel { position: static; display: flex; flex: 1 1 auto; min-height: 0; max-height: none; padding: 0; border: 0; box-shadow: none; background: none; }
 }
+/* Folding the rail: wide screens only, since phones already fold it into the bar. */
+.rail-tog { display: none; }
+@media (min-width: 1000px) {
+  .rail-tog { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg); color: var(--fg); cursor: pointer; }
+  .rail-tog:hover { background: var(--chip); }
+  .rail-tog.show { position: fixed; top: 16px; left: 16px; z-index: 7; display: none; }
+  .rail-head .kick { margin-right: auto; }
+  .norail .rail { display: none; }
+  .norail .rail-tog.show { display: inline-flex; }
+  .norail .wrap { grid-template-columns: minmax(0, 1fr); max-width: 1080px; padding-inline: 72px; }
+}
+@media print { .rail-tog.show { display: none !important; } }
 .rail-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .kick { font-family: var(--sans); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .rail-scroll > .kick { margin-bottom: 6px; }
@@ -214,13 +228,14 @@ a.xref:hover { text-decoration: underline; }
   .row > * { grid-column: auto; }
   .row.head { display: grid; }
 }
-
+${QUESTION_CSS}
 /* Crop viewer */
 .zoom { width: min(1100px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; overflow: hidden; display: flex; flex-direction: column; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 24px 60px -20px var(--shade); font-family: var(--sans); }
 .zoom-bar { display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--line-strong); }
 .zoom-bar [data-slot="dialog-title"] { flex: 1; min-width: 0; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .zoom-close { width: 32px; height: 32px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--chip); color: var(--fg); font-size: 16px; line-height: 1; cursor: pointer; }
 .zoom-body { overflow: auto; padding: 16px; background: var(--chip); }
+.zoom-body .qm { margin: 0 auto; }
 .zoom-body img { display: block; max-width: 100%; height: auto; margin: 0 auto; background: #fff; border-radius: 4px; }
 @media (prefers-reduced-motion: reduce) { .bar > i, .theme [data-slot="segmented-control-indicator"], .rail-pin { transition: none; } * { scroll-behavior: auto !important; } }
 </style>
@@ -253,22 +268,25 @@ const THEMES = [
   ],
 ] as const
 
+const railToggle = (id: string, label: string) =>
+  `<button type="button" class="rail-tog ${id}" id="rail-${id}" aria-controls="rail" aria-label="${label}" title="${label}"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 3v10" stroke="currentColor" stroke-width="1.5"/></svg></button>`
+
 /** The rail around its link list: a pinned head (theme switch, progress), then the list. `default-open` keeps it visible on a page opened without ui-sdk. */
 export function railShell(title: string, links: string, count: number): string {
   const themes = THEMES.map(
     ([value, label, icon]) =>
       `<ui-segmented-control-item value="${value}" aria-label="${label}" title="${label}"><svg viewBox="0 0 16 16" aria-hidden="true">${icon}</svg></ui-segmented-control-item>`,
   ).join('')
-  return `<nav class="rail" aria-label="Contents" id="rail"><ui-collapsible id="toc" default-open>
+  return `${railToggle('show', 'Show the contents')}<nav class="rail" aria-label="Contents" id="rail"><ui-collapsible id="toc" default-open>
 <ui-collapsible-trigger><button type="button" class="toc-toggle"><span class="toc-k">Contents</span><span class="toc-current">${escapeHtml(title)}</span><span class="toc-prog"></span></button></ui-collapsible-trigger>
-<ui-collapsible-panel class="rail-panel"><div class="rail-pin"><div class="rail-head"><div class="kick">Review</div><ui-segmented-control id="theme" class="theme" aria-label="Theme" default-value="system"><ui-segmented-control-indicator></ui-segmented-control-indicator>${themes}</ui-segmented-control></div>
+<ui-collapsible-panel class="rail-panel"><div class="rail-pin"><div class="rail-head">${railToggle('hide', 'Hide the contents')}<div class="kick">Review</div><ui-segmented-control id="theme" class="theme" aria-label="Theme" default-value="system"><ui-segmented-control-indicator></ui-segmented-control-indicator>${themes}</ui-segmented-control></div>
 <div class="progress"><span id="prog-text">${count} parts to review</span><div class="bar"><i id="prog-bar"></i></div></div></div>
 <div class="rail-scroll">${links}</div></ui-collapsible-panel></ui-collapsible></nav>`
 }
 
 export const CROP_VIEWER = `<ui-dialog id="zoom"><ui-dialog-backdrop hidden></ui-dialog-backdrop><ui-dialog-content class="zoom" hidden>
 <div class="zoom-bar"><ui-dialog-title>Crop</ui-dialog-title><ui-dialog-close><button type="button" class="zoom-close" aria-label="Close">✕</button></ui-dialog-close></div>
-<div class="zoom-body"><img alt=""></div></ui-dialog-content></ui-dialog>
+<div class="zoom-body"><div class="qm"><img alt=""></div></div></ui-dialog-content></ui-dialog>
 `
 
 /**
@@ -320,10 +338,32 @@ export const PAGE_SCRIPT = `<script>
     await defined("ui-dialog");
     $(".zoom-body img").src = img.src;
     $(".zoom-body img").alt = img.alt;
-    const where = b.closest(".part, .sec, .ref")?.querySelector(".h4, .h3, .h2")?.textContent || "";
+    for (const mark of $$(".zoom-body .mk")) mark.remove();
+    if (b.parentElement.matches(".qm")) $(".zoom-body .qm").append(...$$(".mk", b.parentElement).map((m) => m.cloneNode(true)));
+    const where = b.closest(".qc, .part, .sec, .ref")?.querySelector(".qc-t, .h4, .h3, .h2")?.textContent || "";
     $("#zoom ui-dialog-title").textContent = (where ? where + " · " : "") + (img.alt || "Crop");
     $("#zoom").api.open();
   });
+
+  // The folded rail is a per-viewer choice. Folding re-wraps the column, so the part being read is put back in place.
+  const hide = $("#rail-hide"), show = $("#rail-show");
+  const fold = (folded) => {
+    root.classList.toggle("norail", folded);
+    for (const b of [hide, show]) b.setAttribute("aria-expanded", String(!folded));
+  };
+  const refold = (folded, next) => {
+    const at = $$("main [id]").find((el) => el.offsetParent && el.getBoundingClientRect().bottom > 80);
+    const top = at?.getBoundingClientRect().top;
+    fold(folded);
+    try { localStorage.setItem("figma-map-rail", folded ? "folded" : "open"); } catch (e) {}
+    next.focus({ preventScroll: true });
+    if (at) scrollBy({ top: at.getBoundingClientRect().top - top, behavior: "instant" });
+  };
+  let folded = false;
+  try { folded = localStorage.getItem("figma-map-rail") === "folded"; } catch (e) {}
+  fold(folded);
+  hide.addEventListener("click", () => refold(true, show));
+  show.addEventListener("click", () => refold(false, hide));
 
   // Wide: the rail stays open beside the page. Phones: a closed bar; picking an entry or Escape closes it again.
   defined("ui-collapsible").then(() => {

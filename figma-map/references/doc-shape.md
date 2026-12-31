@@ -1,6 +1,6 @@
 # Doc shape
 
-The page reads top to bottom: each page, one component at a time with the parts that compose it nested under it, then the Shared components, the Decision list and the Question list. `scripts/render.ts` turns this markdown into the published page. It numbers everything itself, so never write a code (`P1`, `S3`, `D2`) in a heading.
+The page reads top to bottom: each page, one component at a time with the parts that compose it nested under it, then the Shared components, the Decision list and the Question list. `scripts/render.ts` turns this markdown into the published page. It numbers pages, components and parts itself, so never write their codes (`P1`, `S3`) in a heading. Only a question's heading carries its code.
 
 ## Levels
 
@@ -11,10 +11,12 @@ The page reads top to bottom: each page, one component at a time with the parts 
 | `### <name> <badge>` | a part of that component | `P1.2.3`, or `P2.3` |
 | `#### <variant> {Status}` | one variant card under the heading above | none |
 | `# Shared components`, then `##` and `###` | shared components and their parts | `S1`, `S1.2` |
-| `# Decisions`, `# Questions` | the two lists, each one table | `D1`, `Q1`, written in the table |
+| `# Decisions` | the decisions, one table | `D1`, written in the table |
+| `# Questions`, then `## Q<n> <question> {Status}` | one card per question | `Q1`, written in the heading |
+| `#### <place>` under a question | one source: a place it comes from | none |
 | `# Changed since <date>` | a refresh's changes, in `changed.md` | none |
 
-Nothing nests deeper: a part of a part is a bullet. A `####` is always a variant row, never a "States" or "Variants" heading over a table.
+Nothing nests deeper: a part of a part is a bullet. Outside the questions a `####` is always a variant row, never a "States" or "Variants" heading over a table.
 
 ## Under a heading, in this order
 
@@ -55,7 +57,7 @@ Nothing nests deeper: a part of a part is a bullet. A `####` is always a variant
 - `{<node id>}` in a bullet → a **Figma ↗** link to that node. Headings and rows link through their crop instead.
 - `[n]` cites a Figma frame or annotation, numbered in order of first appearance. Every number has one line in the piece's closing `## Sources` block: `[n] https://www.figma.com/design/<key>/?node-id=<a>-<b> — frame "<name>"` or `— annotation "<verbatim text>"`.
 - `GH/<repo path>` in a link → the GitHub blob URL pinned to the run's SHA.
-- A list code in text (`D1`, `Q16`, `T2`) → a link to that row of the Decision or Question list. Every code a section cites must be a row: render warns on one with no row. A list the grooming notes keep under another letter goes in the Questions table with its own codes.
+- A list code in text (`D1`, `Q16`, `T2`) → a link to that decision or question; the page opens the right tab. Render warns on a cited code that is in neither list.
 - Badge after the name: `🟢 reuse [<Component>](GH/<path>)`, `🟡 extend …`, `🔴 new`. Shared components get theirs from the orchestrator.
 - **A part that uses a shared component**: `### Bank account card → [shared](#bank-account-card) — variant "In Progress"`. It renders "Shared component, variant "In Progress" · variants in S1 →". Its variants live only in Shared. The anchor is the shared component's name in kebab case. In a bullet, `[shared](#bank-account-card)` renders as the code, `S1`.
 
@@ -82,7 +84,7 @@ Nothing nests deeper: a part of a part is a bullet. A `####` is always a variant
 
 `changed.md` on a refresh: `# Changed since <date>`, then one bullet per changed page or component with its `[n]`.
 
-`lists.md`, only when the user gave grooming notes: a short intro line, then one table each. The status column takes a bare status word.
+`lists.md` holds both lists. Decisions come only from the user's grooming notes: a short intro line, then one table whose status column takes a bare status word.
 
 ```markdown
 # Decisions
@@ -92,13 +94,11 @@ Agreed in grooming. The middle column says whether the Figma follows it yet.
 |---|---|---|---|
 | D1 | Zero money shows as "IDR 0,00", not padded. | Still "00,00" in every summary row | Conflict |
 
-# Questions
-| # | Question | Answer | Status |
-|---|---|---|---|
-| Q1 | How are bank cards sorted? | Active first, then In Progress, Not Started, Reconciled. | Settled |
 ```
 
-Keep the user's own D/Q numbers, so a rule that says "(Q15)" still points at the right row. Rows from another of the notes' lists (`T1`…) keep their letter in the Questions table.
+Keep the user's own D/Q numbers, so a rule that says "(Q15)" still points at the right one.
+
+`# Questions` is one card per question, in the shape [questions.md](questions.md) gives. Only the orchestrator writes it.
 
 ## Example
 

@@ -26,7 +26,8 @@ export function screenKeys(inventory: ScreenWidths | null): Set<string> {
 /**
  * Gives each component, part and variant row the node its crop was cut from; a typed {node} stays only when no crop
  * records one, as in maps cropped before shots.ts did. Warns on each drawn one with no crop or no link, and
- * each that links a whole screen. A page is a screen, so it is left alone.
+ * each that links a whole screen. A page is a screen, so it is left alone. A question's source may quote words alone, or
+ * show a whole screen, so it only takes its link.
  */
 export function resolveNodes(doc: Doc, screens: Set<string>, cropNode: (path: string) => string | undefined): string[] {
   const warnings: string[] = []
@@ -49,5 +50,7 @@ export function resolveNodes(doc: Doc, screens: Set<string>, cropNode: (path: st
     item.children.forEach(visit)
   }
   for (const item of [...doc.pages, ...(doc.shared?.children ?? [])]) visit(item)
+  for (const source of doc.questions?.children.flatMap((q) => q.variants) ?? [])
+    source.node = source.images.flatMap((image) => cropNode(image.path) ?? [])[0] ?? source.node
   return warnings
 }

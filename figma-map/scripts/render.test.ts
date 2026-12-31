@@ -209,7 +209,7 @@ test('the page loads ui-sdk from browser/ beside it, and its rail pins the revie
   const out = html(ONE_PAGE, { title: 'Bank Reconciliation' })
   expect(out).toContain('<script type="module" src="browser/web.js"></script>\n<link rel="stylesheet" href="browser/web.css">')
   expect(out).toContain('<ui-collapsible id="toc" default-open>')
-  expect(out).toContain('<div class="rail-pin"><div class="rail-head"><div class="kick">Review</div>')
+  expect(out).toContain('<div class="rail-pin"><div class="rail-head"><button type="button" class="rail-tog hide"')
   expect(out).toContain('<div class="rail-scroll"><div class="kick">Page</div>')
   expect(out).toContain('<ui-checkbox data-id="page-bank-reconciliation--page-header" aria-label="Mark P1 reviewed" disabled>')
   expect(out).toContain('<ui-dialog id="zoom">')
@@ -222,14 +222,16 @@ test('an item heading and its review strip sit in one sticky bar', () => {
 
 test('a REST method before a path becomes a badge, in prose and in code', () => {
   const out = html('# Page: P\n## C\n- Save → PATCH …/drafts/:id, then `POST /submit`; GETS stays text\n')
-  expect(out).toContain('Save → <span class="m m-patch">PATCH</span> …/drafts/:id, then <span class="m m-post">POST</span> <code>/submit</code>; GETS stays text')
+  expect(out).toContain(
+    'Save → <span class="m m-patch">PATCH</span> …/drafts/:id, then <span class="m m-post">POST</span> <code>/submit</code>; GETS stays text',
+  )
 })
 
 test('a cited list code links to its row; a cited code with no row is a warning', () => {
   const md = `# Page: P\n## C {9:9}\n${CROP}\n- Both boxes needed (Q16), audit per T2\n# Questions\n| # | Question | Answer | Status |\n|---|---|---|---|\n| Q16 | When? | Reconciled only | Settled |\n`
   const result = render(md, options)
   expect(result.html).toContain('Both boxes needed (<a class="xref" href="#q16">Q16</a>), audit per T2')
-  expect(result.html).toContain('<div class="row" id="q16"><div class="n">Q16</div>')
+  expect(result.html).toContain('<article class="qc" id="q16"')
   expect(result.warnings).toEqual(['T2 is cited but no Decision or Question row has that code'])
 })
 
