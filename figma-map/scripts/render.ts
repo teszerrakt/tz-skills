@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // Renders design-map.md (shape: references/doc-shape.md) to the page the Artifact tool publishes: a contents rail,
 // then the pages top to bottom, each component with its parts nested under it, then Shared components, the Decision
-// list and the Question list. Codes (P1, P1.2, S3) are computed here, never written in the markdown. No doctype or
+// list and the Question cards. Codes (P1, P1.2, S3) are computed here, never written in the markdown. No doctype or
 // <head>: the Artifact tool adds those.
 //   bun scripts/render.ts <fact-base> <in.md> <out.html> --file <figma file key> --gh <github blob base>/<sha>
 //                         [--local] [--title <section name>]
@@ -14,12 +14,13 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { hostname } from 'node:os'
 import { basename, dirname, isAbsolute, join, normalize, resolve } from 'node:path'
 import { BLOCK_LABELS, type BlockLabel, type Bullet, type Doc, type Image, type Item, type Kind, type Variant } from './lib/doc.ts'
-import { cropFile, cropNode } from './lib/crops.ts'
+import { cropFile, cropNode, cropSize } from './lib/crops.ts'
 import { readJson } from './lib/json.ts'
 import { slugify } from './lib/names.ts'
 import { nodeKey, resolveNodes, type ScreenWidths, screenKeys } from './lib/nodes.ts'
 import { CHECK, CROP_VIEWER, PAGE_SCRIPT, pageHead, railShell, reviewStrip } from './lib/page.ts'
-import type { SourceLine } from './lib/types.ts'
+import { QUESTION_SCRIPT, questionCards } from './lib/question-cards.ts'
+import type { MarkBoxes, SourceLine } from './lib/types.ts'
 
 export type RenderOptions = {
   factBase: string
@@ -146,6 +147,7 @@ class Parser {
     if (!this.bullets.length) return
     const tree = bulletTree(this.bullets)
     this.bullets = []
+    if (this.variant && this.item.kind === 'question') return void this.variant.details.push(...tree)
     if (this.variant) return this.variantBullets(this.variant, tree)
     for (const bullet of tree) {
       const last = this.item.blocks.at(-1)
@@ -186,6 +188,7 @@ class Parser {
     if (level === 1) return this.topHeading(text)
     if (level === 4) return this.variantHeading(text)
     const top = this.topLevel
+    if (top?.kind === 'questions' && level === 2) return this.questionHeading(top, text)
     const parent = level === 2 ? top : this.component
     const kind: Kind = top?.kind === 'shared-root' ? 'shared' : level === 2 ? 'component' : 'part'
     if (!parent || !(parent.kind === 'page' || parent.kind === 'shared-root' || parent.kind === 'component' || parent.kind === 'shared')) {
@@ -196,6 +199,16 @@ class Parser {
     parent.children.push(item)
     this.item = item
     if (level === 2) this.component = item
+  }
+
+  /** `## Q4 <question> {Open}`: the one heading that carries its own code, since the grooming notes gave it. */
+  private questionHeading(list: Item, text: string) {
+    const [, code, question] = text.match(/^([A-Z]\d+)\s+(.+)$/) ?? []
+    if (!code) return this.warn(`"## ${text}" in the Question list does not start with its Q<n> code`)
+    const item = parseHeading('question', question)
+    item.code = code
+    list.children.push(item)
+    this.item = item
   }
 
   private topHeading(text: string) {
@@ -218,14 +231,14 @@ class Parser {
 
   private variantHeading(text: string) {
     const item = this.item
-    if (!['page', 'component', 'part', 'shared'].includes(item.kind)) {
-      this.warn(`variant "${text}" sits outside a page or component`)
+    if (!['page', 'component', 'part', 'shared', 'question'].includes(item.kind)) {
+      this.warn(`variant "${text}" sits outside a page, component or question`)
       return
     }
     const head = parseHeading('part', text)
     if (/^(States|Variants)$/i.test(head.name)) this.warn(`"#### ${text}" is the old table shape; write one "#### <variant>" block per row`)
     const name = [head.name, ...head.refs.map((n) => `[${n}]`)].join(' ')
-    this.variant = { name, node: head.node, status: head.status, images: [], blocks: { Interaction: [], Copy: [], Notes: [] } }
+    this.variant = { name, node: head.node, status: head.status, images: [], blocks: { Interaction: [], Copy: [], Notes: [] }, details: [] }
     item.variants.push(this.variant)
   }
 
@@ -315,10 +328,13 @@ class Emitter {
     private readonly options: RenderOptions,
     private readonly sources: Map<string, SourceLine>,
     private readonly doc: Doc,
+    private readonly boxes: MarkBoxes,
   ) {
     for (const shared of doc.shared?.children ?? []) this.sharedCodes.set(shared.id, shared.code)
     for (const list of [doc.decisions, doc.questions])
-      for (const block of list?.blocks ?? []) if (block.kind === 'table') for (const row of block.rows.slice(1)) this.listCodes.add(row[0] ?? '')
+      for (const block of list?.blocks ?? [])
+        if (block.kind === 'table') for (const row of block.rows.slice(1)) this.listCodes.add(row[0] ?? '')
+    for (const question of doc.questions?.children ?? []) this.listCodes.add(question.code)
   }
 
   private method(m: string): string {
@@ -511,12 +527,29 @@ class Emitter {
   private refSection(item: Item, kick: string, intro: string, inner: string, review: boolean): string {
     const strip = review ? this.reviewable(item.id, item.name) : (this.anchor(item.id), '')
     const target = review ? ' data-comment-target' : ''
-    const head = review ? `<div class="stick"><h2 class="h2">${this.inline(item.name)}</h2>${strip}</div>` : `<h2 class="h2">${this.inline(item.name)}</h2>`
+    const head = review
+      ? `<div class="stick"><h2 class="h2">${this.inline(item.name)}</h2>${strip}</div>`
+      : `<h2 class="h2">${this.inline(item.name)}</h2>`
     return `<section class="ref" id="${item.id}"${target}><div class="kick">${kick}</div>${head}${intro}${inner}</section>`
   }
 
+  private questions(list: Item): string {
+    return questionCards(list, this.boxes, {
+      inline: (text) => this.inline(text),
+      list: (items) => this.list(items),
+      blocks: (item) => this.blocks(item, 'p'),
+      image: (image) => this.image(image),
+      size: (path) => cropSize(this.options.factBase, path),
+      figmaUrl: (node) => this.figmaUrl(node),
+      warn: (warning) => this.warnings.add(warning),
+      anchor: (id) => this.anchor(id),
+    })
+  }
+
   private header(): string {
-    const lede = this.doc.header.blocks.flatMap((b) => (b.kind === 'p' ? [this.inline(b.text)] : b.kind === 'img' ? [this.image(b.image)] : []))
+    const lede = this.doc.header.blocks.flatMap((b) =>
+      b.kind === 'p' ? [this.inline(b.text)] : b.kind === 'img' ? [this.image(b.image)] : [],
+    )
     const meta = this.doc.header.blocks.flatMap((b) => (b.kind === 'list' ? b.items : []))
     const title = escapeHtml(this.options.title ?? 'Design map')
     return `<header class="head"><div class="kick">Design map</div><h1 class="title">${title}</h1>${lede.map((t) => `<p class="lede">${t}</p>`).join('')}${
@@ -546,14 +579,15 @@ class Emitter {
     for (const list of [doc.decisions, doc.questions]) {
       if (!list) continue
       // The Questions table also holds the grooming notes' other lists under their own letter (T2).
-      const [code, want] = list.kind === 'decisions' ? [/^D\d+$/, 'a D<n> code'] : [/^[A-CE-Z]\d+$/, 'a Q<n> code, or its own list letter such as T2']
+      const [code, want] =
+        list.kind === 'decisions' ? [/^D\d+$/, 'a D<n> code'] : [/^[A-CE-Z]\d+$/, 'a Q<n> code, or its own list letter such as T2']
       for (const block of list.blocks) {
         if (block.kind !== 'table') continue
         for (const row of block.rows.slice(1)) {
           if (!code.test(row[0] ?? '')) this.warnings.add(`${list.name} row "${row.join(' | ')}" does not start with ${want}`)
         }
       }
-      html += this.refSection(list, 'Reference', '', this.blocks(list, 'p'), true)
+      html += this.refSection(list, 'Reference', '', list.kind === 'questions' ? this.questions(list) : this.blocks(list, 'p'), true)
     }
     if (this.sources.size) {
       const items = [...this.sources.values()].map((s) => `<li value="${s.n}"><a href="${s.url}">${escapeHtml(s.label)}</a></li>`)
@@ -601,7 +635,7 @@ class Emitter {
     const title = this.options.title ? `${this.options.title} Map` : 'Design map'
     const shell = railShell(this.options.title ?? 'Design map', rail, this.reviewIds.length)
     const stamp = this.options.stamp ? stampMeta(this.options.stamp) : ''
-    const html = `${stamp}${pageHead(title)}<div class="wrap">${shell}<main id="main">${content}</main></div>\n${CROP_VIEWER}${PAGE_SCRIPT}`
+    const html = `${stamp}${pageHead(title)}<div class="wrap">${shell}<main id="main">${content}</main></div>\n${CROP_VIEWER}${this.doc.questions ? QUESTION_SCRIPT : ''}${PAGE_SCRIPT}`
     return { html, warnings: [...this.warnings], files: Object.fromEntries(this.files) }
   }
 }
@@ -615,7 +649,8 @@ export function render(markdown: string, options: RenderOptions): Rendered {
   number(doc)
   const screens = screenKeys(readJson<ScreenWidths | null>(join(options.factBase, 'flows.json'), null))
   const nodeWarnings = resolveNodes(doc, screens, (crop) => cropNode(options.factBase, crop))
-  const emitter = new Emitter(options, parseSources(sourcesBlock), doc)
+  const boxes = readJson<MarkBoxes>(join(options.factBase, 'boxes.json'), {})
+  const emitter = new Emitter(options, parseSources(sourcesBlock), doc, boxes)
   const { html, warnings, files } = emitter.finish()
   for (const [target, source] of emitter.copies) {
     if (resolve(source) === target) continue

@@ -12,8 +12,16 @@ export type Block =
   | { kind: 'list'; items: Bullet[] }
   | { kind: 'rules'; items: Bullet[] }
   | { kind: 'table'; rows: string[][] }
-export type Variant = { name: string; node?: string; status?: string; images: Image[]; blocks: Record<BlockLabel, Bullet[]> }
-export type Kind = 'header' | 'page' | 'component' | 'part' | 'shared-root' | 'shared' | 'decisions' | 'questions' | 'changed'
+/** `details` holds a question source's bullets; every other variant keeps its own in `blocks`. */
+export type Variant = {
+  name: string
+  node?: string
+  status?: string
+  images: Image[]
+  blocks: Record<BlockLabel, Bullet[]>
+  details: Bullet[]
+}
+export type Kind = 'header' | 'page' | 'component' | 'part' | 'shared-root' | 'shared' | 'decisions' | 'questions' | 'question' | 'changed'
 export type Item = {
   kind: Kind
   name: string

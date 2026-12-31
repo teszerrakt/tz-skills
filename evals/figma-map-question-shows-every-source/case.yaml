@@ -1,0 +1,34 @@
+schema_version: "1.0"
+name: figma-map-question-shows-every-source
+description: "Two places in the design disagree about one thing. The Question list gets one card that names who answers, shows both places with their own crops, and proposes an answer. The old shape was a table row that left the reader to find the frames."
+tags: [figma-map]
+execution:
+  prompt: |
+    You are at step 6 of /tz-skills:figma-map for a bike rental app and you can't run commands here. Load the skill and read what it tells you to read for this step. Everything else is written. One thing is left for lists.md:
+
+    - The bike card (crop img/crops/list-bike-card.png, node 10:20) has the annotation "Tap a card to open the bike" on it, cited as [3].
+    - In the bike list, each row (crop img/crops/list-bike-row.png, node 10:40) has a prototype link on its arrow only (node 10:44), cited as [4].
+
+    There are no grooming notes, and no other question or decision yet. The designer owns the interaction. Reply with the full text of lists.md in one code block, without its Sources block, and then the command you would run next for it.
+  max_turns: 20
+  allowed_tools: [Skill, Read, Glob, Grep]
+runs: 3
+graders:
+  - type: regex
+    name: question-heading
+    pattern: "\\n## Q1 [^\\n]*\\? \\{(Open|Conflict)\\}"
+  - type: regex
+    name: names-who-answers
+    pattern: "\\n- For: Designer"
+  - type: regex
+    name: first-source-with-its-crop
+    pattern: "\\n#### [^\\n]+\\n+!\\[[^\\]]*\\]\\(img/crops/list-bike-card\\.png\\)"
+  - type: regex
+    name: second-source-with-its-crop
+    pattern: "\\n#### [^\\n]+\\n+!\\[[^\\]]*\\]\\(img/crops/list-bike-row\\.png\\)"
+  - type: regex
+    name: marks-the-arrow
+    pattern: "- Mark \\{10:44\\}: \\S"
+  - type: regex
+    name: gets-the-boxes
+    pattern: "figma\\.ts boxes --args"

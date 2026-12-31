@@ -20,7 +20,7 @@ Done when every remaining question is one the contract and the notes cannot answ
 
 ## 3. Fix, render, publish
 
-Edit `sections/*.md`, `shared.md` and `lists.md`, then run steps 7–9 of SKILL.md. A comment asking for a picture gets a crop (harvest.md step 6), never a note.
+Edit `sections/*.md`, `shared.md` and `lists.md`, then run steps 7–9 of SKILL.md. A comment asking for a picture gets a crop (harvest.md step 6), never a note. A comment that answers a question turns its card to `{Settled}` with the answer as given, and the sections that cite it follow; the card keeps its sources.
 
 Done when render prints no warning and the publish succeeded.
 

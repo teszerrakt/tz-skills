@@ -23,6 +23,10 @@ test('arguments are checked before anything is compiled', () => {
   expect(checkArgs('candidates', { screens: [{ id: '1:1' }] })).toEqual(['screens: a non-empty list of { "id", "flow" } is required'])
   expect(checkArgs('dump', [])).toEqual(['--args must be a JSON object'])
   expect(checkArgs('outline', { node: '9089:408514', depth: 3 })).toEqual([])
+  expect(checkArgs('boxes', { crops: [{ node: '1:2', inside: ['nope'] }] })).toEqual([
+    'ids: "nope" is not a Figma node id like "8118:43846"',
+  ])
+  expect(checkArgs('boxes', { crops: [{ node: '1:2' }] })).toEqual(['crops: a non-empty list of { "node", "inside" } is required'])
   expect(checkArgs('outline', { node: '9089:408514', depth: 9 })).toEqual(['depth: a whole number from 1 to 6'])
 })
 
@@ -45,6 +49,7 @@ test('every Figma-side script compiles to plain JS with no import or export left
     targets: ['1:4'],
     screens: [{ id: '1:2', flow: 'a' }],
     node: '1:2',
+    crops: [{ node: '1:2', inside: ['1:3'] }],
   }
   for (const name of SCRIPTS) {
     const script = await buildScript(name, args)

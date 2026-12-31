@@ -188,3 +188,8 @@ export type SharedName = { name: string; signature: string; shape?: number }
 
 /** One line of a `## Sources` block. */
 export type SourceLine = { n: number; url: string; label: string }
+
+/** A box inside a crop: left, top, width, height, each a percentage of the crop. */
+export type MarkBox = [number, number, number, number]
+/** `boxes.json`, what scripts/figma/boxes.ts returns: crop node → node inside it → its box, null when it has none. */
+export type MarkBoxes = Record<string, Record<string, MarkBox | null>>
