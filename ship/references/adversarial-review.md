@@ -30,7 +30,7 @@ Slots: the ticket id, and absolute paths to the diff saved as a file (`judges.md
 > - Set `in_scope` true only when the whole fix lands in files this diff touches, or in a new file holding only code this diff adds. Splitting code that was there before into a new file is out of scope. A fix that reaches further is recorded, not made, and one marked in scope that is not costs the run an abort.
 > - Answer only in the schema's shape, never in prose.
 >
-> Settled: `<one line each, or "nothing yet">`. A finding that repeats or reverses one of these is out of bounds, unless it is a bug with a failure path the line does not already answer.
+> Settled: `<one line each, or "nothing yet">`. Never ask to reverse one of these, or raise again one marked ruled, dropped or out of scope, unless it is a bug with a failure path the line does not already answer. A line marked fixed is a claim to check: if the code still has the problem, report it.
 >
 > Report a sound diff as an empty array. Agreeing with the implementation is not a finding, and neither is a preference that would leave the code no simpler.
 >
@@ -38,12 +38,12 @@ Slots: the ticket id, and absolute paths to the diff saved as a file (`judges.md
 
 The empty array matters. A reviewer asked for findings produces findings, and step 8 repeats until one has nothing serious left to say.
 
-**`Settled` holds what earlier rounds decided**, so a new reviewer neither raises it again nor reverses it. Without it, two reviewers with opposite tastes keep the loop going for ever. One line each, stating the shape or the finding and its outcome, never the argument for it:
+**`Settled` holds what earlier rounds decided**, so a new reviewer neither raises it again nor reverses it. Without it, two reviewers with opposite tastes keep the loop going for ever. One line each, stating the shape or the finding and its mark, never the argument for it:
 
-- each answer of the user's that shaped the code
-- each earlier fix a new reviewer might reverse
-- each finding already recorded as out of scope
-- each finding the re-check dropped
+- `ruled` — an answer of the user's that shaped the code
+- `fixed` — an earlier fix a new reviewer might reverse
+- `out of scope` — a finding recorded instead of fixed
+- `dropped` — a finding the re-check withdrew
 
 ## The re-check of a refusal
 

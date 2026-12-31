@@ -28,9 +28,11 @@ jobs:
           cat changed.txt
           # The branch is named after the text, so a version already proposed, open or closed, is not proposed twice.
           branch="upstream-skills-$(cat ship/references/upstream/* | sha256sum | cut -c1-12)"
+          # On its own line, so a failed gh stops the job instead of reading as "already proposed".
+          proposed=$(gh pr list --head "$branch" --state all --json number --jq length)
           if [ ! -s changed.txt ]; then
             echo "Every copy is current."
-          elif [ "$(gh pr list --head "$branch" --state all --json number --jq length)" != 0 ]; then
+          elif [ "$proposed" != 0 ]; then
             echo "This version already has a pull request."
           else
             echo "branch=$branch" >> "$GITHUB_OUTPUT"
