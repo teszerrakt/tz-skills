@@ -14,7 +14,7 @@
 //     "recommend": {"option": "A", "because": "…"}
 //   }
 // "disagree" true needs every source that disagrees, two or more. "context", "sources" (when nothing disagrees) and
-//   "owner" may be left out; "owner" adds a last option, "Ask the designer", which leaves the question open.
+//   "owner" may be left out; "owner" adds a last option, "Ask stakeholder", which leaves the question open.
 // What a source, an option or a context item shows is one of: "image", "quote", "code", "diff", "json" (any value),
 //   "table" (rows, the first one the header) or "html" (a small mock, never a source).
 // Choices that are prose: give every option the same "facts" ({"Cost": "…", "Risk": "…"}) for a tradeoff table.
@@ -33,7 +33,7 @@ const KEYS = {
   option: ['title', 'says', 'facts', ...SHOWS],
   context: [...SHOWS] as string[],
 }
-// The picker takes four options at most, and "Ask the <role>" is one of them.
+// The picker takes four options at most, and "Ask stakeholder" is one of them.
 const MAX_OPTIONS = 4
 const MAX_WORDS = 15
 // Two `"key": value` pairs on one line: a JSON object that was not pretty-printed.
@@ -85,7 +85,7 @@ function optionProblems(card: Loose, dir: string): string[] {
   const options = list(card.options)
   const out: string[] = []
   const count = options.length + (has(card.owner) ? 1 : 0)
-  if (options.length < 2 || count > MAX_OPTIONS) out.push(`${count} options: two to ${MAX_OPTIONS}, with "Ask the …" counted among them.`)
+  if (options.length < 2 || count > MAX_OPTIONS) out.push(`${count} options: two to ${MAX_OPTIONS}, with "Ask stakeholder" counted among them.`)
   options.forEach((o, i) => {
     const where = `option ${letter(i)}`
     if (!has(o.title)) out.push(`${where} has no "title".`)
@@ -148,7 +148,7 @@ export function picker(card: Card) {
   const options = card.options.map((o, i) => ({ label: `${letter(i)} — ${plain(o.title)}${mark(i)}`, description: plain(o.says) }))
   if (card.owner) {
     const i = options.length
-    options.push({ label: `${letter(i)} — Ask the ${card.owner}${mark(i)}`, description: 'Leaves this question open until they answer.' })
+    options.push({ label: `${letter(i)} — Ask stakeholder${mark(i)}`, description: `Leaves this question open until the ${card.owner} answers.` })
   }
   return { question: plain(titleOf(card)), header: `Q${card.n}`, multiSelect: false, options }
 }

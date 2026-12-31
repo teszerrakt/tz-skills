@@ -108,7 +108,7 @@ B — Yes: reads `82.850.000,00`, as the currency master seeds it
 ✨ Recommendation: B — the master owns this
 ```
 
-**Show every source that disagrees**, labelled and linked: a frame as its own cropped picture, text and code as a short quote. One source out of a conflict reads as the question itself. When someone else owns the answer, the last option is `Ask the <role>`, such as `Ask the designer`. Picking it leaves the question open: the run stays at this gate and goes on when the answer comes.
+**Show every source that disagrees**, labelled and linked: a frame as its own cropped picture, text and code as a short quote. One source out of a conflict reads as the question itself. When someone else owns the answer, the last option is `Ask stakeholder`, and its text names the role. Picking it leaves the question open: the run stays at this gate and goes on when the answer comes.
 
 At most four questions. **The questions close the reply, with nothing after them**, not even what happens once they are answered: a reader looks at the end of a reply, and text below reads as more explanation. A conflict a precedence rule already settles is **not** a question: resolve it silently and record it with its rule. A settled conflict in the section trains the reader to skim it.
 

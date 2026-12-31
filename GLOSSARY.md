@@ -69,7 +69,7 @@ To stop one ticket on a question or a broken allowlist and let the rest of the r
 _Avoid_: pause, block, defer, hold
 
 **Passed on**:
-A question the user left for the role that owns its answer, by picking "Ask the <role>". It stays open and its ticket stays parked, until the user picks what that person said.
+A question the user left for the role that owns its answer, by picking "Ask stakeholder". It stays open and its ticket stays parked, until the user picks what that person said.
 _Avoid_: delegated, escalated, deferred
 
 **Unattended decision**:

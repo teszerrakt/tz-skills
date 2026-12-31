@@ -30,7 +30,7 @@ C — <the choice>: what the reader gets
 - A Figma frame is shown as an image with its link.
 - Plain words in the question line; field names and file paths belong in the context.
 - **Show every source that disagrees.** When a question exists because two things disagree (frames, a note, a ticket, code), the card shows each one, labelled and linked: a screen as its own cropped picture, text and code as a short quote. One picture out of a conflict reads as the question itself. No conflict, no sources section.
-- **Pass it on.** When someone else owns the answer, the last option is "Ask the <role>", such as "Ask the designer". It leaves the question open. Never "Ask someone else".
+- **Pass it on.** When someone else owns the answer, the last option is "Ask stakeholder", and its text names the role, such as "Leaves this question open until the designer answers." Never leave the role out.
 - **Keep it tight.** Crop the empty space out of each picture, put the options in one row with the same sample data, and give each at most two sentences. Never drop a source to save height.
 
 ## Build the card

@@ -45,4 +45,4 @@ Every question on the command center is one JSON file, passed to the `Ask` comma
 > - A source, an option or a `context` item shows one of `image`, `quote`, `code`, `diff`, `json`, `table` (rows, the header first) or `html` (a small mock, never a source).
 > - When one option shows what it looks like, all of them do, with the same sample data. Choices that are prose take the same `facts` on every option instead (`{"Cost": "…", "Risk": "…"}`) and become a table.
 > - `says` is at most two sentences. Two to four options, `owner` counted.
-> - `owner` names the role that owns the answer when it is not the user. It adds "Ask the designer", which leaves the question open. Your command goes on waiting until the user picks the answer, so nothing changes for you.
+> - `owner` names the role that owns the answer when it is not the user. It adds "Ask stakeholder", which leaves the question open. Your command goes on waiting until the user picks the answer, so nothing changes for you.
