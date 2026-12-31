@@ -229,15 +229,15 @@ Done when every claim the body will make has a step behind it, and every step is
 
 ### 11. Write the PR body
 
-Write the body to the sections `## Delivery` allows, in that order, carrying the shots from step 10, any clip or backend proof table from step 10b, the step-1 decisions, the out-of-scope findings from step 8, every finding refused in steps 5 and 8, and any `UNASSERTED` or `UNOBSERVED` state.
+Write the body to the sections `## Delivery` allows, in that order, carrying the link to the `Proof` artifact (the shots from step 10, any clip, wire log or backend proof table from step 10b), the step-1 decisions, the out-of-scope findings from step 8, every finding refused in steps 5 and 8, and any `UNASSERTED` or `UNOBSERVED` state.
 
-**Read [`references/pr-body.md`](references/pr-body.md) before writing it**: the `Refused:` line, uploading every artifact offered as proof, the word aim, and CodeRabbit's shape.
+**Read [`references/pr-body.md`](references/pr-body.md) before writing it**: the `Refused:` line, publishing the proof as a pull request artifact, the word aim, and CodeRabbit's shape.
 
 Write the body through the config's write path and **read the body back to prove it changed** — a write can report success and silently leave the body untouched.
 
 The PR stays a draft. Step 12 promotes it once 11b has written the follow-ups, so the body is final before anything reviews it.
 
-Done when the re-read body matches what you wrote.
+Done when the re-read body matches what you wrote, and the `Proof` artifact it links to opens with every file in it.
 
 ### 11b. The follow-ups, in a shape someone can rule on
 

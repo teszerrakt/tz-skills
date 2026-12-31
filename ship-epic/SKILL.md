@@ -231,6 +231,6 @@ Where the config names `CI starts`, run it for every PR and put each count in th
 
 Duration goes in the report too: per session, start and end in the user's local zone, and the run's wall clock. Token and dollar figures do not — the transcripts carry usage, but a subscription is not billed per token, so a computed cost is a list-price estimate wearing the clothes of an invoice.
 
-**A path in this report is not evidence.** The report lives outside the repo, so every artifact it names — a clip, a wire log, a frame — is unreachable to anyone but the machine that wrote it. Name the uploaded URL beside the path, and where a session finished without uploading, upload the recorded file yourself rather than re-running the phase that made it.
+**A path in this report is not evidence.** The report lives outside the repo, so every artifact it names — a clip, a wire log, a frame — is unreachable to anyone but the machine that wrote it. Name the URL of the PR's `Proof` artifact beside the path, and where a session finished without publishing one, publish the recorded files yourself (`/tz-skills:ship` step 11) rather than re-running the phase that made them.
 
 Done when a reader who watched none of the run can say, per ticket, what happened and what is theirs to do next, and can open every artifact the report cites.

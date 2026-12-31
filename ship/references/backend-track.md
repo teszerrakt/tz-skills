@@ -64,7 +64,7 @@ A shared namespace is shared data: two branches with different migrations break 
 
 Re-run step 5's flow once against the final head, editing nothing, and keep its wire log: steps 7 and 8 may have changed the code step 5 proved. It runs under the same condition as step 5.
 
-The wire log goes to the verification bundle. The body carries one row per claim, each backed by a line in the log:
+The wire log goes to the verification bundle, and into the PR's `Proof` artifact at step 11 (`pr-body.md`). The artifact opens with one row per claim, each backed by a line in the log:
 
 ```markdown
 ## Live verification
