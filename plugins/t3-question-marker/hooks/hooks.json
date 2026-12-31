@@ -1,5 +1,5 @@
 {
-  "description": "Checks each AskUserQuestion against the question-marker shape; sends the desktop notification when a turn ends.",
+  "description": "Checks each AskUserQuestion against the question-marker shape and each question card for its script; sends the desktop notification when a turn ends.",
   "hooks": {
     "UserPromptSubmit": [
       {
@@ -25,7 +25,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "AskUserQuestion",
+        "matcher": "AskUserQuestion|mcp__.*__html_render",
         "hooks": [
           {
             "type": "command",
