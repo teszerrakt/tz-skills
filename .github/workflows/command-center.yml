@@ -25,8 +25,10 @@ defaults:
 jobs:
   page:
     runs-on: ubuntu-latest
+    # A job's defaults replace the ones above whole, so the shell is named again.
     defaults:
       run:
+        shell: bash
         working-directory: ship-epic/command-center/web-blood
     steps:
       - uses: actions/checkout@v4
@@ -48,6 +50,7 @@ jobs:
   binary:
     needs: page
     strategy:
+      fail-fast: false
       matrix:
         include:
           # musl links everything in, so one file runs on any distribution.
@@ -57,6 +60,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
+        shell: bash
         working-directory: ship-epic/command-center/server-blood
     env:
       # The defaults need a CPU with AVX2 and macOS 15. 14.4 is the oldest Blood can build for.
