@@ -1,7 +1,8 @@
 /// The /ship-epic command center in Blood: the server, its toasts, and the commands sessions call.
 Package {
     name: "ship_ui"
-    version: "1.1.0"
+    // The version of the released binary: ship-ui.ts downloads the release that carries this number.
+    version: "1.2.0"
     src: "src"
     entry: "ship_ui.main"
     toolchain: "0.0.28"

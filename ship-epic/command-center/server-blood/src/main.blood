@@ -2,9 +2,6 @@
 // sessions call. ship-ui.ts downloads it and passes every command through.
 namespace ship_ui
 
-/// The same number as package.blood's.
-pub const VERSION: str = "1.1.0"
-
 pub fn main() -> u8 {
     provide { System, std.tasks.PoolTasks, tls.Disabled, http.LiteralLookup } {
         let arguments = std.os.args()
@@ -21,12 +18,14 @@ pub fn main() -> u8 {
 priv fn dispatch(arguments: Vec<str>) -> u8
     needs { System, std.tasks.Tasks, tls.Tls, http.HostLookup } fails { Refusal }
 {
-    let config = Config.from_env()
     let command = arguments.get(0) ?? ""
-    let spec = if arguments.len() == 3 && arguments[1] == "--spec" { arguments[2].clone() } else { "" }
     if command == "--version" && arguments.len() == 1 {
         print_line(VERSION)
-    } else if command == "serve" && arguments.len() == 1 {
+        return 0
+    }
+    let config = Config.from_env()?
+    let spec = if arguments.len() == 3 && arguments[1] == "--spec" { arguments[2].clone() } else { "" }
+    if command == "serve" && arguments.len() == 1 {
         serve(config)?
     } else if command == "toast-card" && !spec.is_empty() {
         show_card(spec, config.data_dir)?

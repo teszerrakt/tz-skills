@@ -107,6 +107,11 @@ priv fn single_exhibit(item: std.json.Value) -> std.json.Value {
     for i in 0..keys.len() {
         let place = EXHIBITS.find_index { name => name == keys[i] }
         if place is .Some(_) && (place != first || !shows_something(keys[i], values[i])) { continue }
+        if keys[i] == "json" && values[i].is_null() {
+            // A null field reads back as no field at all, and code is drawn the same way.
+            kept.push("code", .Str { value: "null" })
+            continue
+        }
         kept.push(keys[i], values[i].clone())
     }
     std.json.ObjectBuilder.finish(move kept)
@@ -114,7 +119,7 @@ priv fn single_exhibit(item: std.json.Value) -> std.json.Value {
 
 priv fn shows_something(name: str, value: std.json.Value) -> bool {
     match name {
-        "json" => !value.is_null(),
+        "json" => true,
         "table" => (try std.json.decode<Vec<Vec<str>>>(value.encode())) is .Ok(_),
         _ => value.is_str(),
     }

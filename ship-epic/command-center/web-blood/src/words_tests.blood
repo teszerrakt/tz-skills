@@ -23,3 +23,8 @@ test "times are read on this machine's clock, across a change to summer time" {
     std.test.assert_eq("summer", clock.time("2027-07-01T10:00:00Z"), "12:00")
     std.test.assert_eq("never", clock.time(""), "")
 }
+
+test "marks on lines of their own stay apart" {
+    std.test.assert_eq("words", [part.clone().into_str() for part in words("**Now**\n**Then**")], ["<b>Now</b>", " ", "<b>Then</b>"])
+    assert whole_ids("SHOP-1\nSHOP-2").len() == 3
+}

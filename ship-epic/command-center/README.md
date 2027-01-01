@@ -1,6 +1,6 @@
 # The command center
 
-A local page for a `/tz-skills:ship-epic` run: what the run ships, the questions that wait for the user, every answer they gave or the orchestrator gave while they were away, every reviewer finding and what happened to it, each session's step, and the order the PRs merge in. It listens on `127.0.0.1` only. A Rust server and its page, written in Blood, ship as one binary, which `ship-ui.ts` downloads on first use, so it needs [Bun](https://bun.sh/) 1.1 or newer and nothing else, plus a desktop toolkit for the toasts (see Limits).
+A local page for a `/tz-skills:ship-epic` run: what the run ships, the questions that wait for the user, every answer they gave or the orchestrator gave while they were away, every reviewer finding and what happened to it, each session's step, and the order the PRs merge in. It listens on `127.0.0.1` only. The server and its page, both in [Blood](https://github.com/anomalyco/blood) 0.0.28, ship as one binary, which `ship-ui.ts` downloads on first use, so it needs [Bun](https://bun.sh/) 1.1 or newer and nothing else, plus a desktop toolkit for the toasts (see Limits).
 
 ## Install
 
@@ -10,11 +10,9 @@ After an update, the server that is already running stays on the old version unt
 
 ## Develop
 
-- `web-blood/`: the page, in [Blood](https://github.com/anomalyco/blood) 0.0.28, which needs `wasm-ld` (in `lld`). `bun build.ts` writes the `dist/` the binary carries. Its `AGENTS.md` says what each part does.
-- `web/`: the SolidJS page that came before it. Nothing ships it.
-- `server/`: `cargo build` after the page is built. A debug build reads `web-blood/dist` from disk, so a rebuilt page needs only a reload, a release build embeds it. `SHIP_UI_BIN=<path to the binary>` makes `ship-ui.ts` run yours, and with `SHIP_UI_PORT` and `SHIP_UI_DATA` it stays clear of the real run.
-- `server-blood/`: the same server in Blood too, not released yet: `ship-ui.ts` still downloads the Rust one. `bun embed.ts`, then `blood build --release -o ship-ui`. `bun parity.ts <rust binary> <blood binary>` compares the two, answer by answer.
-- Raise `version` in `server/Cargo.toml` with every change to either: GitHub releases each version once, after the merge to `main`, and `ship-ui.ts` downloads by that number ([ADR 0004](../../docs/adr/0004-the-command-center-is-a-released-binary.md)).
+- `web-blood/`: the page. Its build needs `wasm-ld` (in `lld`). `bun build.ts` writes the `dist/` the binary carries. Its `AGENTS.md` says what each part does.
+- `server-blood/`: the server, its toasts and the commands. After the page is built, `bun embed.ts` puts it in the source, then `blood build --release -o ship-ui` makes the binary. `SHIP_UI_BIN=<path to the binary>` makes `ship-ui.ts` run yours, and with `SHIP_UI_PORT` and `SHIP_UI_DATA` it stays clear of the real run.
+- Raise `version` in `server-blood/package.blood` with every change to either: GitHub releases each version once, after the merge to `main`, and `ship-ui.ts` downloads by that number ([ADR 0004](../../docs/adr/0004-the-command-center-is-a-released-binary.md)).
 
 ## Commands
 

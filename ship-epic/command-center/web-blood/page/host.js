@@ -6,6 +6,7 @@ import { keepMenus } from "./menus.js";
 const MS_PER_MINUTE = 60_000;
 const DAY = 86_400_000;
 const YEARS_BACK = 3;
+const DAYS_AHEAD = 365;
 
 const app = document.querySelector("#app");
 const encoder = new TextEncoder();
@@ -71,7 +72,8 @@ function settle() {
   }
   // A panel with nothing to press takes the focus itself, so the keyboard can scroll it
   const panel = app.querySelector('[role="tabpanel"]');
-  if (panel !== null && panel.querySelector("button, a, textarea") === null) panel.tabIndex = 0;
+  if (panel?.querySelector("button, a, textarea") === null) panel.tabIndex = 0;
+  else panel?.removeAttribute("tabindex");
   menus.place();
 }
 
@@ -146,7 +148,7 @@ function followAddress() {
 /** From when on this machine's clock was how many minutes ahead of UTC, found by halving each day it changed */
 function shifts() {
   const ahead = (at) => -new Date(at).getTimezoneOffset();
-  const end = Date.now() + YEARS_BACK * DAY;
+  const end = Date.now() + DAYS_AHEAD * DAY;
   let at = Date.now() - YEARS_BACK * 365 * DAY;
   const found = [{ from: 0, minutes: ahead(at) }];
   for (; at < end; at += DAY) {

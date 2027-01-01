@@ -16,12 +16,24 @@ pub fn environment_with(added: Vec<(str, str)>) -> Vec<str> needs { std.sys.Env 
     all
 }
 
+/// A program with its arguments. On Windows a .cmd file only runs through the shell, where no quoting makes `"` and `%` safe.
+priv fn command_for(path: str, arguments: Vec<str>) -> Option<std.sys.Command> needs { std.sys.Env } {
+    if std.os.target() is .Windows && std.sys.win_is_batch_extension(path) {
+        if arguments.any({ one => one.contains("\"") || one.contains("%") }) { return .None }
+        // The shell ends its command at a line break, and the only argument with one is a GraphQL query.
+        let quoted = ["\"${one.replace("\r", " ").replace("\n", " ")}\"" for one in arguments]
+        return .Some(std.sys.shell_command("\"$path\" ${std.text.join(quoted, " ")}"))
+    }
+    let command = std.sys.command(path)
+    command.args = arguments.clone()
+    .Some(command)
+}
+
 /// A program's stdout, or None when it fails or runs too long.
 pub fn output_of(program: str, arguments: Vec<str>, added_env: Vec<(str, str)>) -> Option<str>
     needs { std.sys.Env, std.sys.Fs, std.sys.Process }
 {
-    let command = std.sys.command(find_program(program)?)
-    command.args = arguments.clone()
+    let command = command_for(find_program(program)?, arguments)?
     command.stderr = .Null
     command.timeout_ns = PROGRAM_TIMEOUT
     if !added_env.is_empty() { command.env = .Some(environment_with(added_env)) }

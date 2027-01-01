@@ -231,7 +231,7 @@ priv fn App.show_run(mut a: App, id: str) {
     } else {
         let part = ""
         std.url.encode_component(mut part, id)
-        a.effects.push(Effect { kind: "get", path: "/api/runs/$part", text: "past", id: id.clone() })
+        a.effects.push(Effect { kind: "get", path: "/api/runs?id=$part", text: "past", id: id.clone() })
     }
 }
 

@@ -11,7 +11,7 @@ param(
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 $s = Get-Content -Raw -Encoding UTF8 -LiteralPath $Spec | ConvertFrom-Json
 
-# The page's colours, from web/src/theme.css.ts. Eight digits are alpha first.
+# The page's colours, from web-blood/page/page.css. Eight digits are alpha first.
 $palettes = @{
   light = @{
     panel = '#FFFFFF'; well = '#F0F5F5'; fill = '#CFDADA'
@@ -38,7 +38,7 @@ if ($theme -ne 'light' -and $theme -ne 'dark') {
 }
 $colors = $palettes[$theme]
 
-# Solid shapes from Phosphor Icons 2 (MIT), on a 256 square, as in web/src/ui/icon-shapes.ts.
+# Solid shapes from Phosphor Icons 2 (MIT), on a 256 square, as in web-blood/src/shapes.blood.
 $shapes = @{
   ask   = 'M128 24a104 104 0 1 0 104 104A104.11 104.11 0 0 0 128 24m0 168a12 12 0 1 1 12-12a12 12 0 0 1-12 12m8-48.72v.72a8 8 0 0 1-16 0v-8a8 8 0 0 1 8-8c13.23 0 24-9 24-20s-10.77-20-24-20s-24 9-24 20v4a8 8 0 0 1-16 0v-4c0-19.85 17.94-36 40-36s40 16.15 40 36c0 17.38-13.76 31.93-32 35.28'
   alert = 'M236.8 188.09L149.35 36.22a24.76 24.76 0 0 0-42.7 0L19.2 188.09a23.51 23.51 0 0 0 0 23.72A24.35 24.35 0 0 0 40.55 224h174.9a24.35 24.35 0 0 0 21.33-12.19a23.51 23.51 0 0 0 .02-23.72M120 104a8 8 0 0 1 16 0v40a8 8 0 0 1-16 0Zm8 88a12 12 0 1 1 12-12a12 12 0 0 1-12 12'

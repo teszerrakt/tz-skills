@@ -1,4 +1,4 @@
-// The state as the server sends it. server/src/state.rs is where these shapes are decided;
+// The state as the server sends it. server-blood/src/state.blood is where these shapes are decided;
 // what the page does not read is left out here.
 namespace page
 

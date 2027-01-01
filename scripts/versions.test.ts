@@ -35,7 +35,7 @@ test("the command center's binary needs its own bump for a change in the page or
   expect(unbumped([binary], ['ship-epic/command-center/README.md'], was('1.0.0'), () => '1.0.0')).toEqual([])
 })
 
-test('a version is read from plugin.json and from Cargo.toml', () => {
+test('a version is read from plugin.json and from package.blood', () => {
   expect(version('{ "version": "0.2.0" }')).toBe('0.2.0')
-  expect(version('[package]\nversion = "1.0.0"\n\n[dependencies]\nureq = { version = "3" }\n')).toBe('1.0.0')
+  expect(version('Package {\n    version: "1.0.0"\n    deps: [\n        Dep { name: "http", version: "3" }\n    ]\n}\n')).toBe('1.0.0')
 })

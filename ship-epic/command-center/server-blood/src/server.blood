@@ -167,7 +167,6 @@ priv const STATE: u32 = 1
 priv const EVENTS: u32 = 2
 priv const ATTENTION: u32 = 3
 priv const RUN_LIST: u32 = 4
-priv const RUN_BY_ID: u32 = 5
 priv const WAIT: u32 = 6
 priv const START_RUN: u32 = 7
 priv const SETTINGS: u32 = 8
@@ -197,13 +196,12 @@ pub layer Exchange.CommandCenter(app: App): http.Exchange needs { System } {
     let flights: std.sync.Shared<std.sync.Mutex<Map<u64, Flight>>> = std.sync.Shared.new_mutex<Map<u64, Flight>>(Map.new())
 
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
-        // A run's id may hold an encoded slash, which the default policy refuses.
+        // An id may hold an encoded slash, which the default policy refuses.
         let named = http.RoutePolicy { encoding: .Encoded }
         b.add(.Get, "/api/state", STATE)?
         b.add(.Get, "/api/events", EVENTS)?
         b.add(.Get, "/api/attention", ATTENTION)?
         b.add(.Get, "/api/runs", RUN_LIST)?
-        b.add(.Get, "/api/runs/{id}", RUN_BY_ID, named)?
         b.add(.Get, "/api/questions/{id}/wait", WAIT, named)?
         b.add(.Post, "/api/run", START_RUN)?
         b.add(.Post, "/api/settings", SETTINGS)?
@@ -300,11 +298,13 @@ priv fn App.reply(app: App, meta: http.RequestMeta, req: http.Request) -> http.R
     match meta.route_id {
         STATE => app.state_reply(),
         ATTENTION => json_reply(200, app.with_store({ mut store => attention(store.state, app.config.quiet_after, std.time.wall_ns()) })),
-        RUN_LIST => json_reply(200, list_runs(app.with_store({ mut store => store.state.run.clone() }), app.config.runs_dir())),
-        // The live state for the live run's id, an archive for any other.
-        RUN_BY_ID => {
-            let is_live = app.with_store({ mut store => store.state.run is .Some(run) && run.id == id })
-            if is_live { app.state_reply() } else { json_reply(200, archived_run(app.config.runs_dir(), id)?) }
+        RUN_LIST => match asked_run(req) {
+            // The live state for the live run's id, an archive for any other.
+            .Some(run_id) => {
+                let is_live = app.with_store({ mut store => store.state.run is .Some(run) && run.id == run_id })
+                if is_live { app.state_reply() } else { json_reply(200, archived_run(app.config.runs_dir(), run_id)?) }
+            }
+            .None => json_reply(200, list_runs(app.with_store({ mut store => store.state.run.clone() }), app.config.runs_dir()))
         }
         PICTURE => {
             let .Some(bytes) = read_picture(app.config.pictures_dir(), id) else { fail not_found("no such picture") }
@@ -330,6 +330,16 @@ priv fn path_part(req: http.Request) -> str {
     let part: str = ""
     try { std.url.decode_segment(raw, mut part)? } catch { std.Malformed { .. } => { return raw } }
     part
+}
+
+/// The id in `/api/runs?id=`. A run may be named by a link, and the router refuses a path with `//` or `..` in it.
+priv fn asked_run(req: http.Request) -> Option<str> {
+    let query = std.bytes.to_str(req.query()) ?? ""
+    let raw = query.strip_prefix("id=") ?? ""
+    if raw.is_empty() { return .None }
+    let id: str = ""
+    try { std.url.decode_segment(raw, mut id)? } catch { std.Malformed { .. } => { return .Some(raw.clone()) } }
+    .Some(id)
 }
 
 /// Makes the change a post asks for. The caller saves it, and a refused one saves nothing.

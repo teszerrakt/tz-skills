@@ -97,7 +97,7 @@ fn decisions(a: App, s: State) -> html.Html {
         if d.by is .Orchestrator { theirs.push(decision_row(a, s, d)) } else { yours.push(decision_row(a, s, d)) }
     }
     let hint = if a.past is .None { "Change any you disagree with." } else { "" }
-    let first = if theirs.is_empty() { html"" } else { html"${section("Decided while you were away", theirs.len(), hint)}<div class='sheet rows'>$theirs</div>" }
-    let second = if yours.is_empty() { html"" } else { html"${section("Your answers", yours.len(), "")}<div class='sheet rows'>$yours</div>" }
+    let first = if theirs.is_empty() { html"" } else { html"${section("Decided while you were away", theirs.len(), hint)}<div class='sheet rows' data-key='theirs'>$theirs</div>" }
+    let second = if yours.is_empty() { html"" } else { html"${section("Your answers", yours.len(), "")}<div class='sheet rows' data-key='yours'>$yours</div>" }
     html"$first$second"
 }

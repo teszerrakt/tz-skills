@@ -6,6 +6,12 @@ test "an older file's running worker has an empty stopped" {
     assert state.toasts
 }
 
+test "a card may say \"stopped\" is empty, and keeps it" {
+    let saved = r#"{"questions": [{"id": "1", "ticket": "T-1", "question": "Go?", "options": [{"label": "A", "facts": {"stopped": ""}}]}]}"#
+    let state: State = read_saved(saved)?
+    std.test.assert_eq("fact", state.questions[0].options[0].facts.get_cloned("stopped"), .Some(""))
+}
+
 test "a saved theme is read back, and anything else reads as system" {
     assert (read_saved<State>(r#"{"theme": "dark"}"#)?).theme == .Dark
     for saved in ["{}", r#"{"theme": "sepia"}"#, r#"{"theme": null}"#, r#"{"theme": 5, "toasts": true}"#] {

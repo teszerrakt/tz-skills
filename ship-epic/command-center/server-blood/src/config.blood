@@ -22,11 +22,16 @@ pub struct Config {
     pub quiet_after: i64,
 }
 
-pub fn Config.from_env() -> Config needs { std.sys.Env } {
+pub fn Config.from_env() -> Config needs { std.sys.Env } fails { Refusal } {
+    let data_dir = std.sys.Env.var_non_empty("SHIP_UI_DATA") ?? ""
+    if data_dir.is_empty() {
+        if home().is_empty() { fail broken("no home folder: set HOME, or SHIP_UI_DATA to where the state goes") }
+        data_dir = "${home()}/.claude/orchestrate/ui"
+    }
     let minutes = std.num.parse_u64(env_or("SHIP_UI_QUIET_MIN", "")) ?? DEFAULT_QUIET_MINUTES
     Config {
         port: std.num.parse_u16(env_or("SHIP_UI_PORT", "")) ?? DEFAULT_PORT,
-        data_dir: env_or("SHIP_UI_DATA", "${home()}/.claude/orchestrate/ui"),
+        data_dir,
         toasts_silenced: !env_or("SHIP_UI_NO_PING", "").is_empty(),
         quiet_after: std.num.min(minutes, 1_000_000).to_i64() * MINUTE,
     }
@@ -43,9 +48,8 @@ pub fn Config.pictures_dir(c: Config) -> str { "${c.data_dir}/pictures" }
 /// Extra origins allowed to post, one per line, such as a `tailscale serve` address.
 pub fn Config.origins_file(c: Config) -> str { "${c.data_dir}/origins" }
 
-pub fn home() -> str needs { std.sys.Env } {
-    env_or("HOME", env_or("USERPROFILE", ""))
-}
+/// On Windows the user's profile, whatever a Unix shell there sets HOME to. Empty when nothing says.
+pub fn home() -> str needs { std.sys.Env } { std.sys.home_dir() ?? "" }
 
 /// An environment variable, where an empty one reads as not set.
 pub fn env_or(name: str, otherwise: str) -> str needs { std.sys.Env } {

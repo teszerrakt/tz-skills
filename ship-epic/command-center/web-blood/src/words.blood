@@ -60,10 +60,13 @@ pub fn pieces(text: str) -> Vec<Piece> {
     found
 }
 
+/// Text between two marks. A lone line break becomes a space, since `morph.js` drops those as layout.
+priv fn plain_text(text: str) -> html.Html { if text.trim().is_empty() { html" " } else { html"$text" } }
+
 /// A card's text with its marks drawn.
 fn words(text: str) -> Vec<html.Html> {
     [match piece.kind {
-        .Plain => html"${piece.text}",
+        .Plain => plain_text(piece.text),
         .Code => html"<code class='code-text'>${piece.text}</code>",
         .Bold => html"<b>${piece.text}</b>",
         .Link => html"<a href='${piece.url}' target='_blank' rel='noopener'>${piece.text}</a>",
@@ -96,11 +99,11 @@ fn whole_ids(text: str) -> Vec<html.Html> {
             at += 1
             continue
         }
-        if at > plain { parts.push(html"${text[plain..at].clone()}") }
+        if at > plain { parts.push(plain_text(text[plain..at].clone())) }
         parts.push(html"<span class='whole'>${text[at..end].clone()}</span>")
         at = end
         plain = end
     }
-    if plain < text.len() { parts.push(html"${text[plain..text.len()].clone()}") }
+    if plain < text.len() { parts.push(plain_text(text[plain..text.len()].clone())) }
     parts
 }

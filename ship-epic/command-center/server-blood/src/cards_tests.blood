@@ -99,6 +99,8 @@ test "a source keeps one exhibit, and a context item is one" {
         let two = card_question(std.json.decode(with_part(quote, r#""quote": "q", "image": "/pictures/0a1b2c3d.png""#))?)?
         assert two.sources[1].exhibit.image is .Some(_) && two.sources[1].exhibit.quote is .None
         std.test.assert_eq("wrong kind", refused(with_part(quote, r#""image": 5"#)), "card: a source shows nothing: a picture, or a short quote")
+        let null = card_question(std.json.decode(with_part(quote, r#""json": null"#))?)?
+        std.test.assert_eq("null", null.sources[1].exhibit.code, .Some("null"))
         let owner = r#""owner": "designer""#
         std.test.assert_eq("one", refused(with_part(owner, r#""context": [{"quote": "q"}]"#)), "accepted")
         let told = "card: a context item is one exhibit and nothing else: code, diff, html, image, json, quote, table"

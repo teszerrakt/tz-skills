@@ -67,7 +67,7 @@ const RESULTS = 'evals/results'
 
 /**
  * A copy of the files git tracks or would track. The eval tool refuses a plugin that holds a hard link,
- * and Cargo and Bun fill their ignored folders with them.
+ * and Bun fills its ignored folders with them.
  */
 function copyOfPlugin(): string {
   const copy = mkdtempSync(join(tmpdir(), 'tz-skills-evals-'))

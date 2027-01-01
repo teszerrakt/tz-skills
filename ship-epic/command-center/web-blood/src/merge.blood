@@ -44,7 +44,7 @@ priv fn merge_row(t: Ticket, place: str, state: Status) -> html.Html {
 
 priv fn merge_group(title: str, move rows: Vec<html.Html>) -> html.Html {
     if rows.is_empty() { return html"" }
-    html"${section(title, rows.len(), "")}<div class='sheet rows'>$rows</div>"
+    html"${section(title, rows.len(), "")}<div class='sheet rows' data-key='rows-$title'>$rows</div>"
 }
 
 priv fn merged_status(a: App, t: Ticket) -> Status {

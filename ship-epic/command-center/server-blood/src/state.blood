@@ -175,8 +175,10 @@ pub fn Worker.waits_for_answer(w: Worker) -> bool {
     w.stopped is .Some(.Question)
 }
 
-/// Reads a saved state or archive. A running worker's `stopped` is an empty string in files the first version wrote.
+/// Reads a saved state or archive. A running worker's `stopped` is an empty string in files the first version wrote;
+/// a card may hold the same words, so a file is only mended when it cannot be read as it is.
 pub fn read_saved<T: std.Json>(text: str) -> T fails { std.json.Bad } {
+    if (try std.json.decode<T>(text)) is .Ok(saved) { return saved }
     std.json.decode(text.replace("\"stopped\": \"\"", "\"stopped\": null").replace("\"stopped\":\"\"", "\"stopped\":null"))?
 }
 

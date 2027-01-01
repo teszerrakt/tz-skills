@@ -28,8 +28,9 @@ function parse(html) {
 
 function morphAttributes(from, to) {
   for (const { name } of [...from.attributes]) {
-    // The host measures a frame's height and places a menu, so those two are not Blood's
-    if (!to.hasAttribute(name) && name !== "style" && name !== "height") from.removeAttribute(name);
+    // The host measures a frame's height, places a menu and lets a panel take the focus, so those are not Blood's
+    const isHosts = name === "style" || name === "height" || (name === "tabindex" && from.matches('[role="tabpanel"]'));
+    if (!to.hasAttribute(name) && !isHosts) from.removeAttribute(name);
   }
   for (const { name, value } of to.attributes) {
     if (from.getAttribute(name) !== value) from.setAttribute(name, value);
@@ -61,6 +62,11 @@ function cursorsToEnd(node) {
 }
 
 function morphChildren(from, to) {
+  // What went away goes first: the ones after it then stay in place, and moving one would take its focus
+  const kept = new Set([...to.childNodes].map(keyOf));
+  for (const old of [...from.childNodes]) {
+    if (keyOf(old) !== "" && !kept.has(keyOf(old)) && old.dataset.endingStyle === undefined) leave(old);
+  }
   let at = from.firstChild;
   const skip = () => {
     while (at?.dataset?.endingStyle !== undefined) at = at.nextSibling;

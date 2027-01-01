@@ -108,7 +108,7 @@ test "the profiles box is filled when it opens, not by the server while someone 
 test "a past run opens read-only, and the live one comes back" {
     let a = opened([question("1")])
     a.runs = [RunListing { id: "R", live: true }, RunListing { id: "old run" }]
-    std.test.assert_eq("asked for", a.does("show-run", "old run")[0].path, "/api/runs/old%20run")
+    std.test.assert_eq("asked for", a.does("show-run", "old run")[0].path, "/api/runs?id=old%20run")
     a.take_past("old run", run_of([planned("Z")]))
     assert !a.render().contains("data-do='answer'") && !a.render().contains("data-do=\"answer\"")
     a.does("show-run", "R")
