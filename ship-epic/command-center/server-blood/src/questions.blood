@@ -1,0 +1,148 @@
+// Questions a session asks, and the answers the user (or, under --afk, the orchestrator) gives.
+namespace ship_ui
+
+priv const MAX_FLAG_OPTIONS: u64 = 6
+/// The ticket name the orchestrator asks under. It is no worker, so it gets no row in the Workers list.
+pub const ORCHESTRATOR_TICKET: str = "RUN"
+
+pub fn ask(mut state: State, body: Fields) -> str needs { std.sys.Clock, std.sys.Random } fails { Refusal } {
+    let asked = match body.value("card") { .Some(card) => card_question(card)?, .None => short_form(body)? }
+    let named = body.text("ticket", 40)
+    let ticket = if named.is_empty() { ORCHESTRATOR_TICKET.clone() } else { named }
+    let question = Question {
+        id: short_id()?,
+        run: state.run_for(ticket, body.text("run", 40)),
+        ticket: ticket.clone(),
+        asked_at: now(),
+        ..asked
+    }
+
+    if ticket != ORCHESTRATOR_TICKET {
+        let at = state.workers.ensure(ticket.clone(), Worker { ticket: ticket.clone() })
+        state.workers.with_value_mut(at) { mut worker =>
+            worker.stopped = .Some(.Question)
+            worker.doing = question.question.clone()
+            worker.at = question.asked_at.clone()
+        }
+    }
+    state.log_event(ticket, "asked", "Asked you a question", question.question)
+    let id = question.id.clone()
+    state.questions.push(question)
+    id
+}
+
+/// A question given as flags, for one that needs no card.
+priv fn short_form(body: Fields) -> Question fails { Refusal } {
+    let question = body.text("question", 2000)
+    if question.is_empty() { fail bad_request("question is required") }
+    let options: Vec<Choice> = []
+    let given = body.list("options")
+    for i in 0..std.num.min(given.len(), MAX_FLAG_OPTIONS) {
+        if flag_option(given[i]) is .Some(choice) { options.push(choice.clone()) }
+    }
+    Question {
+        question,
+        options,
+        recommended: body.whole_number("recommended") ?? -1,
+        because: body.text("because", 2000),
+        example: body.text("example", 6000),
+    }
+}
+
+/// Each option arrives as "Label|what the user would see".
+priv fn flag_option(option: std.json.Value) -> Option<Choice> {
+    let parts = cut(option, 400).splitn("|", 2)
+    let label = trimmed(parts[0])
+    if label.is_empty() { return .None }
+    .Some(Choice { label, detail: if parts.len() > 1 { trimmed(parts[1]) } else { "" }, exhibit: Exhibit {} })
+}
+
+/// Where the question is in the list.
+pub fn find_question(state: State, id: str) -> u64 fails { Refusal } {
+    match state.question_index(id) { .Some(at) => at, .None => { fail not_found("no such question") } }
+}
+
+priv fn refuse_answered(question: Question) fails { Refusal } {
+    if question.answer is .Some(answer) {
+        fail Refusal { status: 409, message: "already answered", answer: .Some(answer.clone()) }
+    }
+}
+
+/// Leaves the question open for the role that owns its answer. Its ticket goes on waiting, and the user picks once they know.
+pub fn pass_on(mut state: State, id: str) -> Question needs { std.sys.Clock } fails { Refusal } {
+    let at = find_question(state, id)?
+    refuse_answered(state.questions[at])?
+    let question = state.questions[at].clone()
+    if question.owner.is_empty() { fail bad_request("this question names nobody else to ask") }
+    let time = now()
+    question.passed = .Some(Passed { to: question.owner.clone(), at: time.clone() })
+    state.questions[at].passed = question.passed.clone()
+    if state.workers.index_of_opt(question.ticket) is .Some(worker_at) {
+        state.workers.with_value_mut(worker_at) { mut worker => if worker.waits_for_answer() { worker.at = time.clone() } }
+    }
+    state.log_event(question.ticket, "passed", "You passed it on to the ${question.owner}", question.question)
+    question
+}
+
+/// An answer from the page or the orchestrator's CLI.
+pub fn answer_from_request(mut state: State, id: str, body: Fields) -> Answer needs { std.sys.Clock } fails { Refusal } {
+    refuse_answered(state.questions[find_question(state, id)?])?
+    // The orchestrator answers only under --afk, and the worker was told before the run to take it.
+    let via: AnsweredVia = if body.text("as", 20) == "orchestrator" { .Orchestrator } else { .Screen }
+    answer_question(mut state, id, body.text("choice", 400), body.text("note", 2000), via)?
+}
+
+pub fn answer_question(mut state: State, id: str, choice: str, note: str, via: AnsweredVia) -> Answer
+    needs { std.sys.Clock }
+    fails { Refusal }
+{
+    if choice.is_empty() && note.is_empty() { fail bad_request("pick an option or type an answer") }
+    let at = find_question(state, id)?
+    refuse_answered(state.questions[at])?
+    let question = state.questions[at].clone()
+
+    let by_orchestrator = via == .Orchestrator
+    let dn: Option<str> = if by_orchestrator { .Some("D${orchestrator_decisions(state, question.run) + 1}") } else { .None }
+    let answer = Answer { choice: choice.clone(), note: note.clone(), via, at: now(), dn: dn.clone() }
+    let chosen = if choice.is_empty() { note.clone() } else { choice.clone() }
+
+    let summary = match dn {
+        .Some(number) => "$number decided while you were away: $chosen",
+        .None => "You decided: $chosen",
+    }
+    state.decisions.push(Decision {
+        id: question.id.clone(),
+        ticket: question.ticket.clone(),
+        run: question.run.clone(),
+        question: question.question.clone(),
+        options: question.options.map { option => option.label.clone() },
+        choice: chosen,
+        note: if choice.is_empty() { "" } else { note.clone() },
+        because: question.because.clone(),
+        at: answer.at.clone(),
+        by: if by_orchestrator { .Orchestrator } else { .You },
+        dn,
+    })
+
+    if state.workers.index_of_opt(question.ticket) is .Some(worker_at) {
+        state.workers.with_value_mut(worker_at) { mut worker =>
+            if worker.waits_for_answer() {
+                worker.stopped = .None
+                worker.doing = if by_orchestrator { "Got the orchestrator answer" } else { "Got your answer" }
+                worker.at = answer.at.clone()
+            }
+        }
+    }
+    state.questions[at].answer = .Some(answer.clone())
+    state.log_event(question.ticket, "decided", summary, question.question)
+    answer
+}
+
+/// Decisions are numbered per run, so the morning can say "D3: No" about one of them.
+priv fn orchestrator_decisions(state: State, run: str) -> u64 {
+    let count: u64 = 0
+    for decision in state.decisions {
+        if decision.dn is .Some(_) && decision.run == run { count += 1 }
+    }
+    count
+}

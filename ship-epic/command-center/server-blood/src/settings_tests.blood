@@ -1,0 +1,31 @@
+namespace ship_ui
+
+priv fn settings_refusal(mut state: State, text: str) -> str needs { std.sys.Env, std.sys.Fs } fails { std.json.Bad } {
+    let body = body(text)?
+    try {
+        let _ = change_settings(mut state, body)?
+        "nothing"
+    } catch { Refusal { message, .. } => message }
+}
+
+test "the theme is set alone or with the others" {
+    provide { std.sys.Host } {
+        let state = State {}
+        let set = change_settings(mut state, body(r#"{"theme": "dark"}"#)?)?
+        std.test.assert_eq("reply", std.json.encode(set), r#"{"toasts":true,"theme":"dark","profiles":[]}"#)
+        let _ = change_settings(mut state, body(r#"{"toasts": false}"#)?)?
+        assert !state.toasts && state.theme == .Dark
+        let _ = change_settings(mut state, body(r#"{"toasts": true, "theme": "light"}"#)?)?
+        assert state.toasts && state.theme == .Light
+    }
+}
+
+test "an unknown theme is refused and changes nothing" {
+    provide { std.sys.Host } {
+        let state = State {}
+        let answer = settings_refusal(mut state, r#"{"theme": "sepia", "toasts": false}"#)?
+        std.test.assert_eq("refusal", answer, "theme must be one of: system, light, dark")
+        assert state.toasts && state.theme == .System
+        assert (settings_refusal(mut state, "{}")?).contains("theme")
+    }
+}

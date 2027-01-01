@@ -1,0 +1,84 @@
+namespace ship_ui
+
+priv const RUNS: str = "/runs"
+
+priv fn run_body(id: str, ticket: str) -> Fields fails { std.json.Bad } {
+    body("{\"id\": \"$id\", \"title\": \"Run $id\", \"tickets\": [{\"ticket\": \"$ticket\"}]}")?
+}
+
+/// A state whose run "one" had one answered and one open question on T-1, then was replaced by run "two".
+priv fn replaced() -> State needs { std.sys.Clock, std.sys.Random, std.sys.Fs } fails { Refusal, std.json.Bad, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(RUNS)?
+    let state = State {}
+    let _ = start_run(mut state, run_body("one", "T-1")?, RUNS)?
+    state.workers.insert("T-1", Worker { ticket: "T-1", run: "one" })
+    let answered = ask(mut state, body(r#"{"ticket": "T-1", "question": "A?", "options": ["Yes"]}"#)?)?
+    let _ = ask(mut state, body(r#"{"ticket": "T-1", "question": "B?"}"#)?)?
+    let _ = answer_from_request(mut state, answered, body(r#"{"choice": "Yes"}"#)?)?
+    let _ = start_run(mut state, run_body("two", "T-2")?, RUNS)?
+    state
+}
+
+test "a new run archives the one before it" {
+    provide { std.sys.MemFs, std.sys.Clock.Live, std.sys.Random.Live } {
+        let state = replaced()?
+        assert state.workers.is_empty() && state.decisions.is_empty()
+
+        let archive = archived_run(RUNS, "one")?
+        std.test.assert_eq("title", archive.run.title, "Run one")
+        assert archive.workers.len() == 1 && archive.decisions.len() == 1 && archive.questions.len() == 1
+    }
+}
+
+test "an unanswered question stays since its worker still waits" {
+    provide { std.sys.MemFs, std.sys.Clock.Live, std.sys.Random.Live } {
+        let state = replaced()?
+        assert state.questions.len() == 1
+        std.test.assert_eq("open", state.questions[0].question, "B?")
+    }
+}
+
+test "a second visit to the same run adds to its archive" {
+    provide { std.sys.MemFs, std.sys.Clock.Live, std.sys.Random.Live } {
+        let state = replaced()?
+        let _ = start_run(mut state, run_body("one", "T-1")?, RUNS)?
+        let _ = ask(mut state, body(r#"{"ticket": "T-1", "question": "C?", "options": ["No"]}"#)?)?
+        for id in state.questions.map({ question => question.id.clone() }) {
+            let _ = answer_from_request(mut state, id, body(r#"{"choice": "No"}"#)?)?
+        }
+        let _ = start_run(mut state, run_body("two", "T-2")?, RUNS)?
+        assert (archived_run(RUNS, "one")?).questions.len() == 3
+    }
+}
+
+test "the live run is listed first" {
+    provide { std.sys.MemFs, std.sys.Clock.Live, std.sys.Random.Live } {
+        let state = replaced()?
+        let runs = list_runs(state.run, RUNS).map { run => "${run.id} ${run.live}" }
+        std.test.assert_eq("runs", std.text.join(runs, ", "), "two true, one false")
+    }
+}
+
+test "an unattended run starts with toasts off and the next turns them on" {
+    provide { std.sys.MemFs, std.sys.Clock.Live } {
+        let state = State {}
+        let _ = start_run(mut state, body(r#"{"id": "night", "afk": true}"#)?, RUNS)?
+        assert !state.toasts
+        let _ = start_run(mut state, body(r#"{"id": "day"}"#)?, RUNS)?
+        assert state.toasts
+    }
+}
+
+test "the theme outlives a run" {
+    provide { std.sys.MemFs, std.sys.Clock.Live } {
+        std.sys.Fs.make_dir_all(RUNS)?
+        let state = State { theme: .Dark }
+        let _ = start_run(mut state, run_body("one", "T-1")?, RUNS)?
+        let _ = start_run(mut state, run_body("two", "T-2")?, RUNS)?
+        assert state.theme == .Dark
+    }
+}
+
+test "a run id cannot leave the runs folder" {
+    std.test.assert_eq("file", archive_file("runs", "../a/bé"), "runs/.._a_b_.json")
+}

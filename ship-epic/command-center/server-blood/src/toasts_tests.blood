@@ -1,0 +1,45 @@
+namespace ship_ui
+
+priv fn two_asked() -> State needs { std.sys.Clock, std.sys.Random } fails { Refusal, std.json.Bad } {
+    let state = State {}
+    let _ = ask(mut state, body(r#"{"ticket": "T-1", "question": "First?"}"#)?)?
+    let _ = ask(mut state, body(r#"{"ticket": "", "question": "Second?"}"#)?)?
+    state
+}
+
+/// The next question's tag and title, and how many wait behind it.
+priv fn up_next(state: State, snoozed: Map<str, u64>) -> str needs { std.sys.Clock } {
+    match next_question(state, snoozed, 1_000) {
+        .Some((_, .Question { shows: toast })) => "${toast.tag} ${toast.title} ${toast.more}",
+        .Some((_, .Look { shows: event })) => event.action.clone(),
+        _ => "nothing",
+    }
+}
+
+test "the oldest open question comes first, and a snoozed one steps aside" {
+    provide { std.sys.Host } {
+        let state = two_asked()?
+        let snoozed: Map<str, u64> = Map.new()
+        std.test.assert_eq("oldest", up_next(state, snoozed), "T-1 First? 1")
+        snoozed.insert(state.questions[0].id.clone(), 1_000 + SNOOZE_CLOSED)
+        std.test.assert_eq("snoozed", up_next(state, snoozed), "Orchestrator Second? 1")
+    }
+}
+
+test "a question with sources opens the card, and one passed on stays down" {
+    provide { std.sys.Host } {
+        let state = State {}
+        let id = ask(mut state, card_body()?)?
+        std.test.assert_eq("card", up_next(state, Map.new()), "Open the card")
+        let _ = pass_on(mut state, id)?
+        std.test.assert_eq("passed on", up_next(state, Map.new()), "nothing")
+    }
+}
+
+test "nothing pops up while toasts are off" {
+    provide { std.sys.Host } {
+        let state = two_asked()?
+        state.toasts = false
+        std.test.assert_eq("off", up_next(state, Map.new()), "nothing")
+    }
+}

@@ -1,0 +1,16 @@
+// What the browser's own tab shows.
+namespace page
+
+/// Such as "(2) epic-1 · AFK · Ship".
+pub fn window_title(s: State, is_past: bool) -> str {
+    let run = match s.run { .Some(run) => joined([run.id.clone(), if run.afk { "AFK" } else { "" }]), .None => "" }
+    let name = joined([run, if is_past { "past run" } else { "" }, "Ship"])
+    let waiting = s.waiting()
+    if waiting > 0 { "($waiting) $name" } else { name }
+}
+
+/// A sailboat, with an orange dot while a question waits.
+pub fn favicon(is_waiting: bool) -> str {
+    let dot = if is_waiting { "<circle cx=\"25\" cy=\"7\" r=\"5.5\" fill=\"#f5a623\" stroke=\"#000\" stroke-width=\"1.5\"/>" } else { "" }
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\"><rect width=\"32\" height=\"32\" rx=\"7\" fill=\"#0a0a0a\"/><path d=\"M15 6v15H7z\" fill=\"#ededed\"/><path d=\"M17 9l7 12h-7z\" fill=\"#52a8ff\"/><path d=\"M5 23h22l-3.5 4h-15z\" fill=\"#ededed\"/>$dot</svg>"
+}

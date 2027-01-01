@@ -1,0 +1,42 @@
+// Times come as ISO 8601 strings. The browser says how far its clock is from UTC, since Blood in a page has none.
+namespace page
+
+priv const NS_PER_MS: i64 = 1_000_000
+priv const MS_PER_MINUTE: i64 = 60_000
+
+/// From when on the machine's clock was how many minutes ahead of UTC.
+@derive(Copy, std.Json, std.Eq)
+pub struct Shift { pub from: i64 = 0, pub minutes: i64 = 0 }
+
+/// The time now, and this machine's clock. Both come from the browser.
+@derive(std.Json, std.Eq)
+pub struct Clock { pub now: i64 = 0, pub shifts: Vec<Shift> = [] }
+
+priv fn local(iso: str, c: Clock) -> Option<std.time.DateTime> {
+    let at = try { std.time.parse_rfc3339(iso)? } catch { std.Malformed { .. } => { return .None } }
+    let minutes: i64 = 0
+    for shift in c.shifts {
+        if shift.from * NS_PER_MS <= at.ns { minutes = shift.minutes }
+    }
+    .Some(std.time.at_offset(at, minutes * 60))
+}
+
+/// HH:MM on this machine's clock, or nothing for a time that was never recorded.
+pub fn Clock.time(c: Clock, iso: str) -> str {
+    match local(iso, c) { .Some(at) => std.time.format_civil(at, "%H:%M"), .None => "" }
+}
+
+/// Such as "3 Nov".
+pub fn Clock.day(c: Clock, iso: str) -> str {
+    match local(iso, c) { .Some(at) => std.time.format_civil(at, "%e %b").trim_start().clone(), .None => "" }
+}
+
+/// Such as "12 min" or "2 h 5 min".
+pub fn Clock.ago(c: Clock, iso: str) -> str {
+    let then = std.time.parse_rfc3339(iso) ?? std.time.Timestamp { ns: c.now * NS_PER_MS }
+    let passed = c.now - then.ns / NS_PER_MS
+    let minutes = if passed > 0 { (passed + MS_PER_MINUTE / 2) / MS_PER_MINUTE } else { 0 }
+    if minutes < 1 { return "just now" }
+    if minutes < 60 { return "$minutes min" }
+    "${minutes / 60} h ${minutes % 60} min"
+}

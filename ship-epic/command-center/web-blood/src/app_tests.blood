@@ -1,0 +1,132 @@
+namespace page
+
+/// A page that has shown its first state, with that state's own effects out of the way.
+fn opened(questions: Vec<Question>) -> App {
+    let a = App {}
+    let s = finished_run()
+    s.questions = questions.clone()
+    a.take_state(s)
+    a.take_effects()
+    a
+}
+
+fn App.does(mut a: App, kind: str, id: str = "", value: str = "") -> Vec<Effect> {
+    a.on(Event { kind: kind.clone(), id: id.clone(), value: value.clone() })
+    a.take_effects()
+}
+
+/// What the browser was asked to do, such as "focus ask-2".
+fn told(effects: Vec<Effect>) -> Vec<str> { [(if e.id.is_empty() { e.kind.clone() } else { "${e.kind} ${e.id}" }) for e in effects] }
+
+/// The server's word on the last post.
+fn App.server_says(mut a: App, posted: Vec<Effect>, ok: bool = true, why: str = "") -> Vec<Effect> {
+    a.on(Event { kind: "posted", token: posted[posted.len() - 1].token, ok, value: why.clone() })
+    a.take_effects()
+}
+
+fn App.now_open(a: App) -> str { match a.live { .Some(s) => a.open_question(s), .None => "" } }
+
+test "a question passed on waits with others, an answered one with nobody" {
+    let theirs = Question { passed: .Some(Passed { to: "designer", at: DONE_AT }), ..question("2") }
+    let done = Question { answer: .Some(Answer { choice: "Yes" }), ..theirs.clone() }
+    assert question("1").is_for_user() && !question("1").is_with_others()
+    assert !theirs.is_for_user() && theirs.is_with_others()
+    assert !done.is_for_user() && !done.is_with_others()
+}
+
+test "an answer sends the typed note, then opens and focuses the next question once the server took it" {
+    let a = opened([question("1"), question("2")])
+    a.does("draft", "1", " fine \n")
+    let posted = a.does("answer", "1", "Yes")
+    std.test.assert_eq("sent", posted[0].body, "{\"choice\":\"Yes\",\"note\":\"fine\"}")
+    std.test.assert_eq("to", posted[0].path, "/api/questions/1/answer")
+    assert !a.draft("1").is_empty()
+
+    a.server_says(posted)
+    std.test.assert_eq("the draft is gone", a.draft("1"), "")
+    let s = finished_run()
+    s.questions = [Question { answer: .Some(Answer { choice: "Yes" }), ..question("1") }, question("2")]
+    a.take_state(s)
+    assert told(a.take_effects()).contains("focus ask-2")
+    std.test.assert_eq("open", a.now_open(), "2")
+}
+
+test "a refused answer keeps the words and says why" {
+    let a = opened([question("1")])
+    a.does("draft", "1", "fine")
+    let posted = a.does("answer", "1")
+    a.server_says(posted, false, "no such question")
+    std.test.assert_eq("problem", a.problem, "That was not saved: no such question")
+    std.test.assert_eq("draft", a.draft("1"), "fine")
+}
+
+test "nothing typed and nothing picked sends nothing" {
+    let a = opened([question("1")])
+    assert a.does("answer", "1").is_empty()
+}
+
+test "a server update never moves the focus" {
+    let a = opened([question("1"), question("2")])
+    a.does("question", "2")
+    let s = finished_run()
+    s.questions = [question("1"), question("2"), question("3")]
+    a.take_state(s)
+    assert !told(a.take_effects()).any({ one => one.starts_with("focus") })
+    std.test.assert_eq("still open", a.now_open(), "2")
+}
+
+test "an address opens its question wherever it is now, or a ticket" {
+    let a = opened([question("1"), question("2")])
+    a.does("address", "2")
+    std.test.assert_eq("question", a.now_open(), "2")
+    a.does("address", "t-A")
+    std.test.assert_eq("ticket", a.open_ticket, "A")
+    a.take_state(State { decisions: [Decision { id: "9" }], ..finished_run() })
+    a.does("address", "9")
+    assert a.tab() is .Decisions && a.open_ticket.is_empty()
+}
+
+test "changing a decision focuses its form, and keeping it focuses the button again" {
+    let a = opened([])
+    assert told(a.does("change", "9")).contains("focus change-title")
+    assert a.does("revise", "9").is_empty()
+    assert told(a.does("keep", "9")).contains("focus change-9")
+    std.test.assert_eq("closed", a.changing, "")
+}
+
+test "the profiles box is filled when it opens, not by the server while someone types" {
+    let a = opened([])
+    a.does("settings")
+    a.does("draft", PROFILES_DRAFT, "~/.a\n\n ~/.b ")
+    a.take_state(finished_run())
+    let posted = a.does("profiles")
+    std.test.assert_eq("sent", posted[0].body, "{\"profiles\":[\"~/.a\",\"~/.b\"]}")
+    a.server_says(posted)
+    assert a.menu is .None
+}
+
+test "a past run opens read-only, and the live one comes back" {
+    let a = opened([question("1")])
+    a.runs = [RunListing { id: "R", live: true }, RunListing { id: "old run" }]
+    std.test.assert_eq("asked for", a.does("show-run", "old run")[0].path, "/api/runs?id=old%20run")
+    a.take_past("old run", run_of([planned("Z")]))
+    assert !a.render().contains("data-do='answer'") && !a.render().contains("data-do=\"answer\"")
+    a.does("show-run", "R")
+    assert a.past is .None
+}
+
+test "what agents write is drawn as text, never as markup" {
+    let evil = "<img src=x onerror=alert(1)>'\"&"
+    let asked = Question { question: evil.clone(), why: evil.clone(), because: evil.clone(), recommended: 0, owner: evil.clone(), options: [Choice { label: evil.clone(), detail: evil.clone(), exhibit: Exhibit {} }], ..question("1") }
+    let a = App {}
+    a.take_state(State {
+        questions: [asked]
+        findings: [Finding { claim: evil.clone(), anchor: evil.clone(), ..finding(evil) }]
+        decisions: [Decision { id: evil.clone(), question: evil.clone(), choice: evil.clone() }]
+        ..finished_run()
+    })
+    for tab in ["inbox", "decisions", "findings", "merge"] {
+        a.does("tab", tab)
+        assert !a.render().contains("<img src=x")
+    }
+}

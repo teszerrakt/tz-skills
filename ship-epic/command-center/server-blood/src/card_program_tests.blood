@@ -1,0 +1,7 @@
+namespace ship_ui
+
+test "the answer is read out of Qt's log" {
+    let log = "qt.qpa: something\nqml: ship-ui-answer: choice: Yes\nqml: ship-ui-answer: text: on mobile \n"
+    assert answer_lines(log) == "choice: Yes\ntext: on mobile"
+    assert answer_lines("qt.qpa: something\n") == "timeout"
+}

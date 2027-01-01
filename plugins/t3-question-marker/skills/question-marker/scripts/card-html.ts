@@ -125,7 +125,7 @@ function options(card: Card, at: Resolve): string {
 function body(card: Card, at: Resolve): string {
   const sources = card.sources ?? []
   const { because } = card.recommend
-  const picked = card.options[card.recommend.option.charCodeAt(0) - 65]?.title ?? `Ask the ${card.owner}`
+  const picked = card.options[card.recommend.option.charCodeAt(0) - 65]?.title ?? 'Ask stakeholder'
   return [
     `<h3>${inline(titleOf(card))}</h3><p>${inline(card.why)}</p>`,
     sources.length
@@ -134,7 +134,7 @@ function body(card: Card, at: Resolve): string {
     card.context?.length ? `<div class="context">${card.context.map((c) => show(c, card.question, at)).join('')}</div>` : '',
     `<h4>Options</h4>${options(card, at)}`,
     card.owner
-      ? `<p class="pass"><b>${letter(card.options.length)} — Ask the ${esc(card.owner)}</b> Leaves this question open until they answer.</p>`
+      ? `<p class="pass"><b>${letter(card.options.length)} — Ask stakeholder</b> Leaves this question open until the ${esc(card.owner)} answers.</p>`
       : '',
     `<div class="recommend">✨ <b>Recommendation: ${card.recommend.option} — ${inline(picked)}.</b> ${inline(because.charAt(0).toUpperCase() + because.slice(1))}</div>`,
   ].join('\n')

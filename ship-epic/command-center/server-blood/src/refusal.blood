@@ -1,0 +1,33 @@
+namespace ship_ui
+
+/// A request the server refuses, sent as `{"error": message}`, with the answer already given beside it on a 409.
+pub struct Refusal {
+    pub status: u16,
+    pub message: str,
+    pub answer: Option<Answer> = .None,
+}
+
+pub fn bad_request(message: str) -> Refusal { Refusal { status: 400, message: message.clone() } }
+
+pub fn not_found(message: str) -> Refusal { Refusal { status: 404, message: message.clone() } }
+
+/// A failed read or write of the state, which the caller can only report.
+pub fn broken(message: str) -> Refusal { Refusal { status: 500, message: message.clone() } }
+
+/// Why some JSON could not be read, for whoever wrote it.
+pub fn json_problem(bad: std.json.Bad) -> str {
+    let wanted = match bad.expected { "str" => "text", "bool" => "true or false", "Vec" => "a list", "Map" | "Card" | "Recommend" => "an object", other => other.clone() }
+    let .Some(field) = bad.field else { return "expected $wanted at byte ${bad.at}" }
+    if bad.found is .Missing { "missing field `$field`" } else { "`$field` must be $wanted" }
+}
+
+@derive(std.Json)
+priv struct RefusalBody {
+    error: str,
+    @std.Json(omit_empty)
+    answer: Option<Answer>,
+}
+
+pub fn Refusal.body(r: Refusal) -> str {
+    std.json.encode(RefusalBody { error: r.message.clone(), answer: r.answer.clone() })
+}

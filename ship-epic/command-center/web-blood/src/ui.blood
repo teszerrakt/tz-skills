@@ -1,0 +1,136 @@
+// The small pieces every screen is built from.
+namespace page
+
+priv fn drawn(path: str, size: u64, extra: str) -> html.Html {
+    html"<svg class='icon-fixed $extra' viewBox='0 0 256 256' width='$size' height='$size' fill='currentColor' aria-hidden='true'><path d='$path'/></svg>"
+}
+
+/// An outline, for what can be pressed.
+fn icon(shape: Shape, size: u64 = 16) -> html.Html { drawn(shape.line(), size, "") }
+
+/// A filled shape, for a state.
+fn mark(shape: Shape, size: u64 = 16) -> html.Html { drawn(shape.solid(), size, "") }
+
+/// An outline that fills once the control around it is picked.
+fn pick_icon(shape: Shape, size: u64) -> html.Html {
+    html"${drawn(shape.line(), size, "when-idle")}${drawn(shape.solid(), size, "when-picked")}"
+}
+
+/// The mark each tone goes with, wherever it is drawn.
+fn Tone.mark(t: Tone) -> Shape {
+    match t { .Ok => .Check, .Run => .Pulse, .You => .Ask, .Bad => .Alert, .Wait | .None => .Pause }
+}
+
+/// A state in words, with its tone's mark and colour.
+fn status_text(s: Status) -> html.Html {
+    html"<span class='status status-${word(s.tone)}'>${mark(s.mark ?? s.tone.mark())}<span>${s.word}</span></span>"
+}
+
+/// The heading of one part of a tab: how many it holds, and what to do with them.
+fn section(title: str, count: u64, hint: str) -> html.Html {
+    let below = if hint.is_empty() { html"" } else { html"<div class='small'>$hint</div>" }
+    html"<div class='section' data-key='section-$title'><h2 class='section-title'>$title <span class='section-count'>$count</span></h2>$below</div>"
+}
+
+/// What a tab shows when it holds nothing.
+fn empty(title: str, text: str) -> html.Html {
+    html"<div class='empty'>${calm_sea()}<b class='empty-title'>$title</b><span class='empty-text'>$text</span></div>"
+}
+
+/// A link that opens beside the page.
+fn out_link(url: str, shape: Shape, text: str) -> html.Html {
+    html"<a class='with-icon link' href='$url' target='_blank' rel='noopener'>${icon(shape, 14)}$text</a>"
+}
+
+/// The page's own mark. Words always stand beside it, so screen readers skip it.
+fn boat(size: u64) -> html.Html {
+    html"<svg class='boat' width='$size' height='$size' viewBox='0 0 24 24' aria-hidden='true'><path d='M11 3v12.2H4.6a.7.7 0 0 1-.6-1L9.7 2.7c.3-.7 1.3-.5 1.3.3z'/><path class='boat-jib' d='M13 6.8c0-.8 1-1 1.4-.4l5.2 7.7a.7.7 0 0 1-.6 1.1h-6z'/><path d='M2.8 17.2h18.4c.7 0 1 .7.7 1.2l-1.2 1.8a2.3 2.3 0 0 1-1.9 1H5.2a2.3 2.3 0 0 1-1.9-1l-1.2-1.8c-.3-.5 0-1.2.7-1.2z'/></svg>"
+}
+
+/// The boat on calm water, for a view with nothing in it.
+fn calm_sea() -> html.Html {
+    html"<svg class='boat boat-sea' viewBox='0 0 176 92' aria-hidden='true'><g transform='translate(52 0) scale(3)'><path d='M11 3v12.2H4.6a.7.7 0 0 1-.6-1L9.7 2.7c.3-.7 1.3-.5 1.3.3z'/><path class='boat-jib' d='M13 6.8c0-.8 1-1 1.4-.4l5.2 7.7a.7.7 0 0 1-.6 1.1h-6z'/><path d='M2.8 17.2h18.4c.7 0 1 .7.7 1.2l-1.2 1.8a2.3 2.3 0 0 1-1.9 1H5.2a2.3 2.3 0 0 1-1.9-1l-1.2-1.8c-.3-.5 0-1.2.7-1.2z'/></g><path class='boat-waves' d='M4 74q9-7 18 0t18 0t18 0t18 0t18 0t18 0t18 0t18 0t18 0M40 87q9-7 18 0t18 0t18 0t18 0t18 0'/></svg>"
+}
+
+/// The run as a stretch of water: a leg per ticket, the merged ones first, and the boat at their end.
+fn course(merged: u64, tones: Vec<Tone>) -> html.Html {
+    let here = if merged > 0 { merged - 1 } else { 0 }
+    let legs = [
+        html"<span class='course-leg course-${word(tones[i])}'>${if i == here { html"<span class='course-boat ${if merged > 0 { "course-sailed" } else { "course-moored" }}'>${boat(24)}</span>" } else { html"" }}</span>"
+        for i in 0..tones.len()
+    ]
+    html"<div class='course' aria-hidden='true'>$legs</div>"
+}
+
+/// One dash per step around a ticket's state. The words beside it say the same, so screen readers skip it.
+fn dial(tone: Tone, shape: Option<Shape>, steps: Vec<Tone>) -> html.Html {
+    // A step's share of the ring is 10, and 6.8 of it is drawn, with half the gap on each side.
+    let around = steps.len() * 10
+    let ring = html.build { mut b =>
+        b.element_with("svg", { mut t =>
+            t.attr("class", "dial-ring")
+            t.attr("viewBox", "0 0 34 34")
+            t.attr("fill", "none")
+            t.attr("stroke-width", "3")
+        }) { mut b =>
+            for i in 0..steps.len() {
+                b.void_element_with("circle") { mut t =>
+                    t.attr("class", "dial-tick-${word(steps[i])}")
+                    t.attr("cx", "17")
+                    t.attr("cy", "17")
+                    t.attr("r", "15.5")
+                    t.attr("pathLength", "$around")
+                    t.attr("stroke-dasharray", "6.8 ${if around > 6 { around - 7 } else { 0 }}.2")
+                    t.attr("stroke-dashoffset", "-${i * 10 + 1}.6")
+                }
+            }
+        }
+    }
+    html"<span class='dial' aria-hidden='true'>$ring<span class='dial-mark dial-mark-${word(tone)}'>${mark(shape ?? tone.mark(), 20)}</span></span>"
+}
+
+/// A row of coloured segments. The words beside it say the same, so screen readers skip it.
+fn segments(tones: Vec<Tone>, review: Option<Tone>) -> html.Html {
+    let steps = [html"<div class='segment segment-${word(tone)}'></div>" for tone in tones]
+    let last = match review { .Some(tone) => html"<div class='segment segment-${word(tone)} segment-review'></div>", .None => html"" }
+    html"<div class='segments' aria-hidden='true'>$steps$last</div>"
+}
+
+/// What an option is called, drawn as the pop-up at the corner of the screen draws it.
+fn option_letter(index: u64, is_recommended: bool) -> html.Html {
+    html"<span class='letter-base ${if is_recommended { "letter-picked" } else { "letter" }}'>${letter(index)}</span>"
+}
+
+/// The spark by the option the asker would pick, with the reason where a phone has no other line for it.
+fn recommended(because: str) -> html.Html {
+    let reason = if because.is_empty() { html"" } else { html"<span class='reason'>$because</span>" }
+    html"<span class='advised' title='Recommended'>${mark(.Spark)}<span class='spoken'>Recommended</span>$reason</span>"
+}
+
+/// The command that attaches to a session, with a button to copy it.
+fn attach_line(a: App, s: Session) -> html.Html {
+    let folder = if s.profile.is_empty() { "" } else { "CLAUDE_CONFIG_DIR=${s.profile} " }
+    let command = "${folder}claude attach ${s.id}"
+    let place = if s.cwd.is_empty() { "" } else { " in ${s.cwd}" }
+    let name = if s.session_id.is_empty() { s.id.clone() } else { s.session_id.clone() }
+    let label = if a.copied == s.id && !s.id.is_empty() { a.copied_word.clone() } else { "copy" }
+    html"<div class='mono with-icon attach-line' title='session $name$place'>${icon(.Terminal, 14)}<span class='attach-line-command'>$command</span><button type='button' class='press btn-base btn-bare btn-inline attach-line-copy' data-copy='$command' data-id='${s.id}'>$label</button></div>"
+}
+
+/// A text box whose words survive switching tabs, kept under a name until they are sent.
+/// HTML drops a line break right after the opening tag, so one stands there for it to drop.
+fn draft_box(a: App, name: str, label: str, placeholder: str, send: str = "") -> html.Html {
+    html"<textarea class='text-box' rows='1' data-draft='$name' aria-label='$label' placeholder='$placeholder' ${html.attr_if("data-send", send, !send.is_empty())}>\n${a.draft(name)}</textarea>"
+}
+
+struct ButtonMore { value: str = "", off: bool = false }
+
+/// A button that does one thing: `kind` is what `App.on` calls it.
+fn button(look: str, kind: str, id: str, label: str, more: ButtonMore = ButtonMore {}) -> html.Html {
+    html"<button type='button' class='press btn-base $look' data-do='$kind' data-id='$id' ${html.attr_if("data-value", more.value, !more.value.is_empty())} ${html.flag("disabled", more.off)}>$label</button>"
+}
+
+/// Which ticket something is about, or the orchestrator.
+fn asker(ticket: str) -> html.Html {
+    html"<span class='id-text ink-text'>${if ticket == ORCHESTRATOR_TICKET { "Orchestrator" } else { ticket.clone() }}</span>"
+}

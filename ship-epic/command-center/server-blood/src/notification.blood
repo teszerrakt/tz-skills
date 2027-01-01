@@ -1,0 +1,103 @@
+// The fallback toast where the QML card cannot show: one desktop notification, through notify-send.
+// It never prints a "text:" line: a notification has no text field.
+namespace ship_ui
+
+/// Clicking the card itself, rather than one of its buttons. Most notification daemons show no button for it.
+priv const CLICK_ACTION: str = "default"
+priv const OPEN_ACTION: str = "open"
+priv const OPTION_PREFIX: str = "option-"
+
+pub struct Notification {
+    summary: str,
+    body: str,
+    /// Each button's id and label.
+    actions: Vec<(str, str)>,
+    /// Whether it passes by itself: no sound, and gone in seconds.
+    passing: bool,
+}
+
+priv fn notification_of(toast: Toast) -> Notification {
+    match toast {
+        .Question { shows: question } => {
+            // The page shows each option's detail; the card keeps to the labels.
+            let actions: Vec<(str, str)> = []
+            for i in 0..question.options.len() {
+                let mark = if i.to_i64() == question.recommended { "✨ " } else { "" }
+                actions.push(("$OPTION_PREFIX$i", "$mark${question.options[i].label}"))
+            }
+            actions.push((CLICK_ACTION.clone(), "Open"))
+            let body = "${question.tag} · ${question.state}"
+            if !question.because.is_empty() { body.push("\nAsked because: ${question.because}") }
+            if question.more > 0 { body.push("\n${question.more} more waiting") }
+            Notification { summary: question.title.clone(), body, actions, passing: false }
+        }
+        .Look { shows: event } | .Stop { shows: event } => event_notification(event, false),
+        .Good { shows: event } => event_notification(event, true),
+    }
+}
+
+priv fn event_notification(event: EventToast, passing: bool) -> Notification {
+    let body = "${event.tag} · ${event.state}"
+    if !event.body.is_empty() { body.push("\n${event.body}") }
+    let actions: Vec<(str, str)> = [(OPEN_ACTION.clone(), event.action.clone()), (CLICK_ACTION.clone(), "Open")]
+    Notification { summary: event.title.clone(), body, actions, passing }
+}
+
+priv fn Notification.shown_for_ms(n: Notification) -> u64 { if n.passing { 8_000 } else { 300_000 } }
+
+pub fn Notification.notify_send_arguments(n: Notification) -> Vec<str> {
+    let arguments: Vec<str> = [
+        "--print-id",
+        "--app-name=Ship command center",
+        "--urgency=${if n.passing { "normal" } else { "critical" }}",
+        "--expire-time=${n.shown_for_ms()}",
+    ]
+    if !n.passing { arguments.push("--hint=string:sound-name:message-new-instant") }
+    for (id, label) in n.actions { arguments.push("--action=$id=$label") }
+    arguments.push(n.summary.clone())
+    // Daemons that render body markup would swallow a label such as "<Total>".
+    arguments.push(n.body.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+    arguments
+}
+
+/// The answer line the card would print for the same click. None when it closed with nothing picked.
+priv fn answer_line(toast: Toast, clicked: str) -> Option<str> {
+    if clicked == OPEN_ACTION || clicked == CLICK_ACTION { return .Some("open") }
+    let .Question { shows: question } = toast else { return .None }
+    let number = clicked.strip_prefix(OPTION_PREFIX) ?? ""
+    let index = std.num.parse_u64(number) ?? question.options.len()
+    match question.options.get_view(index) { .Some(option) => .Some("choice: ${option.label}"), .None => .None }
+}
+
+/// `ship-ui toast-notification --spec <file>`: shows the notification and prints its answer line.
+pub fn show_notification(spec_file: str) needs { System } fails { Refusal } {
+    let (toast, _) = read_spec(spec_file)?
+    let notification = notification_of(toast)
+    let command = std.sys.command("notify-send")
+    command.args = notification.notify_send_arguments()
+
+    // --print-id puts the notification's id on the first line; the clicked action, if any, follows.
+    let printed = std.bytes.Bytes.new()
+    // A critical notification never expires on most daemons, so the timeout is kept here.
+    let timeout = notification.shown_for_ms() * 1_000_000
+    let ended = run_until_asked_to_close(command, .Stdout, timeout, mut printed, { read =>
+        // The second line counts once it is whole, so "option-1" is not taken for "option-11".
+        (read.to_str() ?? "").split("\n").len() > 2
+    })?
+    let lines = std.bytes.Bytes.into_str_lossy(move printed).lines()
+    let id = lines.get(0) ?? ""
+    let answer = match ended {
+        .Itself | .Enough => answer_line(toast, trimmed(lines.get(1) ?? "")) ?? "later",
+        .TookTooLong => "timeout",
+        .AskedToClose => "later",
+    }
+    if ended is .TookTooLong | .AskedToClose && !id.is_empty() { close_notification(trimmed(id)) }
+    print_line(answer)
+}
+
+priv fn close_notification(id: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let _ = output_of("gdbus", [
+        "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
+        "--method", "org.freedesktop.Notifications.CloseNotification", id.clone(),
+    ], [])
+}

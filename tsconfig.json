@@ -11,6 +11,8 @@
   },
   "include": [
     "ship-epic/command-center/*.ts",
+    "ship-epic/command-center/server-blood/*.ts",
+    "ship-epic/command-center/web-blood/*.ts",
     "ship-epic/scripts/**/*.ts",
     "scripts/**/*.ts",
     "figma-map/scripts/**/*.ts",

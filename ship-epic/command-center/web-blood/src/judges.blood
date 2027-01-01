@@ -1,0 +1,62 @@
+// The findings of a ticket, one group per judge, and the tab that lists every ticket's.
+namespace page
+
+priv fn outcome_status(outcome: Shown) -> Status {
+    match outcome {
+        .SentBack => status("sent back to fix", .Run),
+        .Working => status("being worked on", .Run),
+        .Was(was) => match was {
+            .Accepted => status("accepted for now", .Wait),
+            .Open => Status { word: "open", tone: .You, mark: .Some(.Alert) },
+            .Fixed => status("fixed", .Ok),
+            .Refused => Status { word: "not fixed, with a reason", tone: .Wait, mark: .Some(.Dash) },
+            .Withdrawn => Status { word: "withdrawn", tone: .Wait, mark: .Some(.Dash) },
+            .Held => status("still open after a second look", .Bad),
+        },
+    }
+}
+
+priv fn finding_row(f: ShownFinding) -> html.Html {
+    let badge = match f.severity { .Blocker => "badge-bad", .Major => "badge-you", .Minor | .Note => "badge-plain" }
+    let before = [word(outcome) for outcome in f.past]
+    let about = joined([
+        // The group is already named after its judge.
+        if f.finder.is_empty() || f.finder == f.by { "" } else { "found by ${f.finder}" }
+        if before.is_empty() { "" } else { "was ${std.text.join(before, " → ")}" }
+    ])
+    let anchor = if f.anchor.is_empty() { html"" } else { html"<span class='mono'>${f.anchor}</span>${if about.is_empty() { "" } else { " · " }}" }
+    let thread = if f.url.is_empty() { html"" } else { html" · <a class='link' href='${f.url}' target='_blank' rel='noopener'>open thread</a>" }
+    html"""
+        <div class='finding' data-key='${f.id}'>
+            <span class='id-text finding-id'>${f.id}</span>
+            <span class='findings-severity badge $badge'>${word(f.severity)}</span>
+            <div class='finding-text'><div>${f.claim}</div><div class='small finding-about'>$anchor$about$thread</div></div>
+            <span class='findings-outcome'>${status_text(outcome_status(f.outcome))}</span>
+        </div>
+        """
+}
+
+priv fn judge_head(group: JudgeGroup) -> html.Html {
+    let verdict = if group.verdict.is_empty() { html"" } else { html"<span class='mono'>${group.verdict}</span>" }
+    let left = if group.open > 0 {
+        status_text(Status { word: "${group.open} open", tone: .You, mark: .Some(.Alert) })
+    } else if group.findings.is_empty() { html"" } else { status_text(status("all closed", .Ok)) }
+    html"<div class='findings-judge'><span class='findings-judge-name'>${group.by}</span>$verdict$left</div>"
+}
+
+/// One ticket's findings, one group per judge.
+fn judges(s: State, ticket: str) -> Vec<html.Html> {
+    [html"<div class='tile' id='${judge_id(ticket, group.by)}'>${judge_head(group)}${[finding_row(f) for f in group.findings]}</div>"
+        for group in s.judge_groups(ticket)]
+}
+
+/// Every reviewer finding of the run, by ticket.
+fn findings(s: State, all: Vec<Ticket>) -> html.Html {
+    let reviewed = s.reviewed_tickets()
+    if reviewed.is_empty() { return empty("No findings yet", "Each reviewer finding lands here, with who found it and what happened to it.") }
+    let cards = [
+        html"<section class='sheet card' data-key='$id'><div><div class='id-text small'>$id</div><h2 class='findings-ticket-name'>${match all.find_index({ t => t.id == id }) { .Some(at) => all[at].title.clone(), .None => "" }}</h2></div>${judges(s, id)}</section>"
+        for id in reviewed
+    ]
+    html"$cards"
+}

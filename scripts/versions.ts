@@ -28,17 +28,20 @@ const COMMAND_CENTER = 'ship-epic/command-center'
 /** The command center's binary: a release carries its version, and ship-ui.ts downloads by that number alone. */
 export const binary: Shipped = {
   name: 'command center',
-  manifest: `${COMMAND_CENTER}/server/Cargo.toml`,
+  manifest: `${COMMAND_CENTER}/server-blood/package.blood`,
   paths: [
-    'server/src',
-    'server/Cargo.toml',
-    'server/Cargo.lock',
-    'web/src',
-    'web/index.html',
-    'web/vite.config.ts',
-    'web/bun.lock',
+    'server-blood/src',
+    'server-blood/embed.ts',
+    'server-blood/package.blood',
+    'server-blood/package.lock',
+    'web-blood/src',
+    'web-blood/page',
+    'web-blood/build.ts',
+    'web-blood/package.blood',
+    'web-blood/package.lock',
     'toast-card.qml',
     'toast.ps1',
+    'fonts',
   ].map((file) => `${COMMAND_CENTER}/${file}`),
 }
 
@@ -63,10 +66,10 @@ function git(root: string, ...command: string[]): { ok: boolean; out: string } {
   return { ok: result.exitCode === 0, out: result.stdout.toString().trim() }
 }
 
-/** The version a manifest names, in JSON or in a Cargo.toml. */
+/** The version a manifest names, in JSON or in a package.blood. */
 export function version(manifest: string): string {
   if (manifest.trimStart().startsWith('{')) return (JSON.parse(manifest) as { version: string }).version
-  return /^version = "(.+)"$/m.exec(manifest)?.[1] ?? ''
+  return /^ {4}version: "(.+)"$/m.exec(manifest)?.[1] ?? ''
 }
 
 if (import.meta.main) {

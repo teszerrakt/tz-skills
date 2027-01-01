@@ -57,7 +57,7 @@ describe('problems', () => {
       }),
     ).toContain('"facts" differ')
   })
-  test('an option takes two sentences, and four options count "Ask the …"', () => {
+  test('an option takes two sentences, and four options count "Ask stakeholder"', () => {
     expect(found({ options: [base.options[0], { ...base.options[1], says: 'One. Two. Three.' }] })).toContain('says 3 sentences')
     expect(found({ options: [...base.options, ...base.options] })).toContain('5 options')
   })
@@ -81,7 +81,7 @@ describe('build', () => {
       'The total is hidden.',
       'A — Count the visible rows',
       '65',
-      'C — Ask the designer',
+      'C — Ask stakeholder',
     ])
       expect(text).toContain(part)
     expect(text).toContain('Recommendation: A — Count the visible rows. People filter')
@@ -105,10 +105,10 @@ describe('build', () => {
   })
 })
 
-test('picker carries the card word for word, marks the pick and keeps "Ask the …" last', () => {
+test('picker carries the card word for word, marks the pick and keeps "Ask stakeholder" last', () => {
   const { options, question } = picker(build(base, dir).card)
   expect(question).toBe('Q7 — What does the total show while a filter is on?')
-  expect(options.map((o) => o.label)).toEqual(['A — Count the visible rows (Recommended)', 'B — Hide it', 'C — Ask the designer'])
+  expect(options.map((o) => o.label)).toEqual(['A — Count the visible rows (Recommended)', 'B — Hide it', 'C — Ask stakeholder'])
 })
 
 test('the command writes the card beside its spec and refuses a broken one', () => {

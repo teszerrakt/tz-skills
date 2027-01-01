@@ -1,0 +1,103 @@
+// Every answer given, newest first, and the form that changes one.
+namespace page
+
+priv fn delivery_text(a: App, d: Decision) -> str {
+    match d.delivery {
+        .Some(.Read) => "read by the worker at ${a.clock.time(d.read_at)}",
+        .Some(.FollowUp) => "saved as a follow-up",
+        _ => "sent, the worker has not read it yet",
+    }
+}
+
+/// Such as `changed 13:10 · was "Yes" · read by the worker at 13:12`, or nothing.
+priv fn change_text(a: App, d: Decision) -> str {
+    if d.history.is_empty() { return "" }
+    let last = d.history[d.history.len() - 1]
+    joined(["changed ${a.clock.time(d.revised_at)}", "was \"${last.choice}\"", delivery_text(a, d)])
+}
+
+priv fn decision_text(a: App, d: Decision) -> html.Html {
+    let by = if d.by is .Orchestrator {
+        html"<span class='tone-you'>${d.dn}, decided for you</span>"
+    } else {
+        html"<span>you decided</span>"
+    }
+    let changed = change_text(a, d)
+    html"""
+        <div class='decision-text'>
+            <div class='decisions-about'>${asker(d.ticket)}$by<span>${a.clock.time(d.at)}</span></div>
+            <div class='decisions-asked'>${d.question}</div>
+            <div class='decisions-choice'>${d.choice}</div>
+            ${if changed.is_empty() { html"" } else { html"<div class='decisions-changed'>$changed</div>" }}
+            ${if d.note.is_empty() { html"" } else { html"<div class='decisions-note'>${d.note}</div>" }}
+        </div>
+        """
+}
+
+/// One answer in the form, or the one given now, which cannot be picked again.
+priv fn new_answer(a: App, d: Decision, text: str, holds_stop: bool) -> html.Html {
+    if text == d.choice {
+        return html"<div class='decisions-current'>${mark(.Check, 20)}<span class='grow'>$text</span><span class='small'>your answer now</span></div>"
+    }
+    let is_picked = match a.picked { .Some(picked) => picked == text, .None => false }
+    html"<button type='button' role='radio' class='press option' data-do='pick' data-id='${d.id}' data-value='$text' aria-checked='$is_picked' tabindex='${if holds_stop { "0" } else { "-1" }}'><span class='radio'></span>$text</button>"
+}
+
+/// Changes an answer: another option, a reason, and what the change will do.
+/// `is_over` is whether nobody is left to read the new answer.
+priv fn change_form(a: App, d: Decision, is_over: bool) -> html.Html {
+    let send = if a.picked is .None { "Pick a different answer first" } else if is_over { "Save as a follow-up" } else { "Send to ${d.ticket}" }
+    let happens = if is_over {
+        "${d.ticket} is already finished. The old answer stays in the code. Your new answer is saved as a follow-up for a new ticket."
+    } else {
+        "${d.ticket} is still working. It gets your new answer at its next step and redoes what the old one touched."
+    }
+    // The keyboard enters the group at the picked answer, or at the first that can be picked.
+    let stop = match a.picked {
+        .Some(picked) => picked.clone(),
+        .None => match d.options.find_index({ text => text != d.choice }) { .Some(at) => d.options[at].clone(), .None => "" },
+    }
+    html"""
+        <div class='arriving decisions-form'>
+            <div class='label decisions-form-title' id='change-title' tabindex='-1'>Pick the new answer</div>
+            <div class='options' role='radiogroup' aria-label='The new answer'>${[new_answer(a, d, text, text == stop) for text in d.options]}</div>
+            <div class='decisions-reason'>
+                ${draft_box(a, "change ${d.id}", "Why you changed it", "Why the change? The worker reads this.")}
+                <div class='decisions-happens'><div class='label'>What happens</div>$happens</div>
+            </div>
+            <div class='decisions-actions'>
+                ${button("btn-main", "revise", d.id, send, off: a.picked is .None)}
+                ${button("btn", "keep", d.id, "Keep my answer")}
+            </div>
+        </div>
+        """
+}
+
+priv fn decision_row(a: App, s: State, d: Decision) -> html.Html {
+    // A finished worker reads no more answers, and the orchestrator's own question has no worker.
+    let is_stopped = match s.workers.get_view(d.ticket) { .Some(worker) => worker.stopped is .Some(.Done | .Merged), .None => false }
+    let is_changing = a.changing == d.id
+    let can_change = a.past is .None && !is_changing && d.options.len() > 1
+    let change = if can_change {
+        html"<button type='button' class='press btn-base btn decisions-change' id='change-${d.id}' data-do='change' data-id='${d.id}'>Change</button>"
+    } else {
+        html""
+    }
+    let form = if is_changing { change_form(a, d, is_stopped || d.ticket == ORCHESTRATOR_TICKET) } else { html"" }
+    html"<div class='row' data-key='${d.id}'><div class='decision'>${decision_text(a, d)}$change</div>$form</div>"
+}
+
+/// The orchestrator's own come before the user's, since those are news.
+fn decisions(a: App, s: State) -> html.Html {
+    if s.decisions.is_empty() { return empty("No decisions yet", "Each answer you give lands here.") }
+    let theirs: Vec<html.Html> = []
+    let yours: Vec<html.Html> = []
+    for i in 0..s.decisions.len() {
+        let d = s.decisions[s.decisions.len() - 1 - i]
+        if d.by is .Orchestrator { theirs.push(decision_row(a, s, d)) } else { yours.push(decision_row(a, s, d)) }
+    }
+    let hint = if a.past is .None { "Change any you disagree with." } else { "" }
+    let first = if theirs.is_empty() { html"" } else { html"${section("Decided while you were away", theirs.len(), hint)}<div class='sheet rows' data-key='theirs'>$theirs</div>" }
+    let second = if yours.is_empty() { html"" } else { html"${section("Your answers", yours.len(), "")}<div class='sheet rows' data-key='yours'>$yours</div>" }
+    html"$first$second"
+}

@@ -1,0 +1,460 @@
+// The command center's state, as saved to state.json and sent to the page.
+// Field names are the wire format: the page and older state files read them as they are.
+namespace ship_ui
+
+/// What a run ships. One run is live; the others are archived.
+@derive(std.Json, std.Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Run {
+    pub id: str = "",
+    pub title: str = "",
+    pub summary: str = "",
+    pub repo: str = "",
+    pub afk: bool = false,
+    pub target: str = "",
+    @std.Json(rename: "where")
+    pub place: str = "",
+    pub github: str = "",
+    pub started_at: str = "",
+    pub tickets: Vec<RunTicket> = [],
+}
+
+@derive(std.Json, std.Eq)
+pub struct RunTicket {
+    pub ticket: str = "",
+    pub title: str = "",
+    pub group: u32 = 0,
+    /// The ticket whose PR has to merge first, or empty.
+    pub after: str = "",
+    pub url: str = "",
+}
+
+/// What a card shows: a screen, words from somewhere, or a small mock. At most one field is set.
+@derive(std.Json, std.Eq)
+pub struct Exhibit {
+    /// Its address on this server.
+    @std.Json(omit_empty)
+    pub image: Option<str> = .None,
+    @std.Json(omit_empty)
+    pub quote: Option<str> = .None,
+    @std.Json(omit_empty)
+    pub code: Option<str> = .None,
+    @std.Json(omit_empty)
+    pub diff: Option<str> = .None,
+    @std.Json(omit_empty)
+    pub json: Option<std.json.Value> = .None,
+    /// Rows, the first one the header.
+    @std.Json(omit_empty)
+    pub table: Option<Vec<Vec<str>>> = .None,
+    @std.Json(omit_empty)
+    pub html: Option<str> = .None,
+}
+
+pub fn Exhibit.is_empty(e: Exhibit) -> bool {
+    e.image is .None && e.quote is .None && e.code is .None && e.diff is .None && e.json is .None && e.table is .None && e.html is .None
+}
+
+/// One of the things a question turns on, such as a frame or a line of the ticket.
+@derive(std.Json, std.Eq)
+pub struct Source {
+    pub title: str,
+    /// Its link, or where it is in the code.
+    pub from: str,
+    @std.Json(omit_empty)
+    pub note: str = "",
+    /// Only ever true or left out.
+    @std.Json(omit_empty)
+    pub wide: Option<bool> = .None,
+    @std.Json(flatten)
+    pub exhibit: Exhibit,
+}
+
+@derive(std.Json, std.Eq)
+pub struct Choice {
+    pub label: str = "",
+    pub detail: str = "",
+    /// Its row in a tradeoff table, by column.
+    @std.Json(omit_empty)
+    pub facts: Map<str, str> = Map.new(),
+    @std.Json(flatten)
+    pub exhibit: Exhibit,
+}
+
+/// Who the user passed a question on to, and when. The question stays open.
+@derive(std.Json, std.Eq)
+pub struct Passed {
+    pub to: str,
+    pub at: str,
+}
+
+@derive(Copy, std.Json, std.Eq)
+@std.Json(rename_all: "lowercase")
+pub enum AnsweredVia { Toast, Screen, Orchestrator }
+
+@derive(std.Json, std.Eq)
+pub struct Answer {
+    pub choice: str,
+    pub note: str,
+    pub via: AnsweredVia,
+    pub at: str,
+    /// The decision number, D<n>, when the orchestrator answered under --afk.
+    @std.Json(omit_empty)
+    pub dn: Option<str> = .None,
+}
+
+@derive(std.Json, std.Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Question {
+    pub id: str = "",
+    pub ticket: str = "",
+    pub run: str = "",
+    pub question: str = "",
+    /// What it closes, and why it is open.
+    pub why: str = "",
+    /// Whether the sources say different things.
+    pub disagree: bool = false,
+    pub sources: Vec<Source> = [],
+    pub context: Vec<Exhibit> = [],
+    pub options: Vec<Choice> = [],
+    /// The role that owns the answer when it is not the user, or empty.
+    pub owner: str = "",
+    pub passed: Option<Passed> = .None,
+    /// Index into options, one past the last for asking the owner, or -1 for none.
+    pub recommended: i64 = 0,
+    pub because: str = "",
+    pub example: str = "",
+    pub asked_at: str = "",
+    pub answer: Option<Answer> = .None,
+}
+
+@derive(Copy, std.Json, std.Eq)
+@std.Json(rename_all: "kebab-case")
+pub enum StopReason {
+    Question,
+    WaitingSlot,
+    UsageLimit,
+    BlockedByTicket,
+    GateFailed,
+    Review,
+    HeldDraft,
+    Done,
+    Merged,
+}
+
+/// The session shipping one ticket.
+@derive(std.Json, std.Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Worker {
+    pub ticket: str = "",
+    @std.Json(omit_empty)
+    pub run: str = "",
+    @std.Json(omit_empty)
+    pub step: str = "",
+    @std.Json(omit_empty)
+    pub doing: str = "",
+    @std.Json(omit_empty)
+    pub stopped: Option<StopReason> = .None,
+    @std.Json(omit_empty)
+    pub pr: str = "",
+    @std.Json(omit_empty)
+    pub model: str = "",
+    @std.Json(omit_empty)
+    pub effort: str = "",
+    @std.Json(omit_empty)
+    pub started_at: str = "",
+    @std.Json(omit_empty)
+    pub at: str = "",
+}
+
+/// Whether nobody is left to read a changed answer.
+pub fn Worker.is_finished(w: Worker) -> bool {
+    w.stopped is .Some(.Done | .Merged)
+}
+
+pub fn Worker.waits_for_answer(w: Worker) -> bool {
+    w.stopped is .Some(.Question)
+}
+
+/// Reads a saved state or archive. A running worker's `stopped` is an empty string in files the first version wrote;
+/// a card may hold the same words, so a file is only mended when it cannot be read as it is.
+pub fn read_saved<T: std.Json>(text: str) -> T fails { std.json.Bad } {
+    if (try std.json.decode<T>(text)) is .Ok(saved) { return saved }
+    std.json.decode(text.replace("\"stopped\": \"\"", "\"stopped\": null").replace("\"stopped\":\"\"", "\"stopped\":null"))?
+}
+
+@derive(Copy, std.Json, std.Eq)
+@std.Json(rename_all: "lowercase")
+pub enum DecidedBy { Orchestrator, You }
+
+@derive(Copy, std.Json, std.Eq)
+@std.Json(rename_all: "kebab-case")
+pub enum Delivery { Sent, Read, FollowUp }
+
+@derive(std.Json, std.Eq)
+pub struct PastChoice {
+    pub choice: str = "",
+    pub note: str = "",
+    pub at: str = "",
+}
+
+/// An answered question.
+@derive(std.Json, std.Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Decision {
+    pub id: str = "",
+    pub ticket: str = "",
+    pub run: str = "",
+    pub question: str = "",
+    pub options: Vec<str> = [],
+    pub choice: str = "",
+    pub note: str = "",
+    pub because: str = "",
+    pub at: str = "",
+    pub history: Vec<PastChoice> = [],
+    pub by: DecidedBy = .You,
+    @std.Json(omit_empty)
+    pub dn: Option<str> = .None,
+    @std.Json(omit_empty)
+    pub revised_at: Option<str> = .None,
+    @std.Json(omit_empty)
+    pub delivery: Option<Delivery> = .None,
+    @std.Json(omit_empty)
+    pub read_at: Option<str> = .None,
+}
+
+/// A changed answer waiting for its worker's next status call.
+@derive(std.Json, std.Eq)
+pub struct Revision {
+    pub decision: str = "",
+    pub question: str = "",
+    pub was: str = "",
+    pub choice: str = "",
+    pub note: str = "",
+    pub at: str = "",
+}
+
+@derive(std.Json, std.Eq)
+@std.Json(rename_all: "camelCase")
+pub struct FollowUp {
+    pub id: str = "",
+    pub ticket: str = "",
+    pub sentence: str = "",
+    @std.Json(omit_empty)
+    pub anchor: Option<str> = .None,
+    pub at: str = "",
+    @std.Json(omit_empty)
+    pub from_finding: Option<str> = .None,
+    @std.Json(omit_empty)
+    pub from_decision: Option<str> = .None,
+}
+
+@derive(std.Json, std.Eq)
+pub struct TicketEvent {
+    pub at: str = "",
+    pub kind: str = "",
+    pub text: str = "",
+    pub detail: str = "",
+}
+
+@derive(Copy, std.Json, std.Eq)
+@std.Json(rename_all: "lowercase")
+pub enum Severity { Blocker, Major, Minor, Note }
+
+@derive(Copy, std.Json, std.Eq)
+@std.Json(rename_all: "lowercase")
+pub enum Outcome { Open, Fixed, Refused, Withdrawn, Held, Accepted }
+
+@derive(std.Json, std.Eq)
+pub struct PastOutcome {
+    pub outcome: Outcome = .Open,
+    pub at: str = "",
+}
+
+@derive(std.Json, std.Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Finding {
+    pub ticket: str = "",
+    pub run: str = "",
+    pub id: str = "",
+    pub by: str = "",
+    pub severity: Severity = .Note,
+    pub claim: str = "",
+    pub anchor: str = "",
+    pub outcome: Outcome = .Open,
+    pub at: str = "",
+    @std.Json(omit_empty)
+    pub updated_at: Option<str> = .None,
+    pub history: Vec<PastOutcome> = [],
+    @std.Json(omit_empty)
+    pub verdict: Option<str> = .None,
+    @std.Json(omit_empty)
+    pub ruling: Option<str> = .None,
+    /// When the user sent it back to be fixed.
+    @std.Json(omit_empty)
+    pub fix_asked: Option<str> = .None,
+    @std.Json(omit_empty)
+    pub fix_note: Option<str> = .None,
+}
+
+/// One whole review's result, such as BLOCK or `PASS_WITH_NOTES`.
+@derive(std.Json, std.Eq)
+pub struct Review {
+    pub ticket: str = "",
+    pub run: str = "",
+    pub by: str = "",
+    pub verdict: str = "",
+    pub at: str = "",
+}
+
+/// A PR review thread, in a finding's shape.
+@derive(std.Json, std.Eq)
+pub struct ReviewItem {
+    pub id: str = "",
+    pub by: str = "",
+    pub author: str = "",
+    pub url: str = "",
+    pub severity: Severity = .Note,
+    pub claim: str = "",
+    pub anchor: str = "",
+    pub outcome: Outcome = .Open,
+}
+
+@derive(Copy, std.Json, std.Eq)
+@std.Json(rename_all: "lowercase")
+pub enum ReviewBot { Reviewed, Limited, Skipped, Waiting, None }
+
+@derive(Copy, std.Json, std.Eq)
+@std.Json(rename_all: "lowercase")
+pub enum Ci { None, Failing, Running, Green }
+
+@derive(std.Json, std.Eq)
+pub struct Checks {
+    pub ci: Ci = .None,
+    pub failing: Vec<str> = [],
+    @std.Json(rename: "rabbit")
+    pub bot: ReviewBot = .Waiting,
+    /// How many review threads are still open.
+    pub threads: u64 = 0,
+    pub items: Vec<ReviewItem> = [],
+    /// None while GitHub is still working it out.
+    pub conflict: Option<bool> = .None,
+    pub head: str = "",
+}
+
+@derive(Copy, std.Json, std.Eq)
+@std.Json(rename_all: "UPPERCASE")
+pub enum PrState { Open, Merged, Closed }
+
+@derive(std.Json, std.Eq)
+@std.Json(rename_all: "camelCase")
+pub struct PullRequest {
+    pub number: u64 = 0,
+    pub title: str = "",
+    pub url: str = "",
+    pub state: PrState = .Open,
+    pub draft: bool = false,
+    pub merged_at: str = "",
+    pub branch: str = "",
+    /// Read for an open PR only, and None when GitHub could not be read.
+    @std.Json(omit_empty)
+    pub checks: Option<Checks> = .None,
+}
+
+@derive(std.Json, std.Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Session {
+    pub id: str = "",
+    pub session_id: str = "",
+    pub name: str = "",
+    pub status: str = "",
+    pub cwd: str = "",
+    pub profile: str = "",
+}
+
+/// The appearance of the page and of the toasts. System follows the desktop's own.
+@derive(Copy, std.Eq)
+pub enum Theme { System, Light, Dark }
+
+pub fn theme_named(word: str) -> Option<Theme> {
+    match word { "system" => .Some(.System), "light" => .Some(.Light), "dark" => .Some(.Dark), _ => .None }
+}
+
+/// Written by hand because a derived one fails on a word it does not know,
+/// and a saved word that a later version wrote must not keep this one from starting.
+impl std.Json for Theme {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        std.json.put(mut out, mut at, match x { .System => "\"system\"", .Light => "\"light\"", .Dark => "\"dark\"" })
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { Theme.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let saved = std.json.Value.from_json_at(bytes, mut at, depth)?
+        theme_named(cut(saved, 40)) ?? .System
+    }
+    fn absent() -> Self fails { std.json.Bad } { .System }
+}
+
+@derive(std.Json, std.Eq)
+@std.Json(rename_all: "camelCase")
+pub struct State {
+    pub run: Option<Run> = .None,
+    pub questions: Vec<Question> = [],
+    pub workers: Map<str, Worker> = Map.new(),
+    pub decisions: Vec<Decision> = [],
+    pub follow_ups: Vec<FollowUp> = [],
+    pub events: Map<str, Vec<TicketEvent>> = Map.new(),
+    pub outbox: Map<str, Vec<Revision>> = Map.new(),
+    pub prs: Map<str, PullRequest> = Map.new(),
+    pub findings: Vec<Finding> = [],
+    pub reviews: Vec<Review> = [],
+    pub sessions: Map<str, Session> = Map.new(),
+    pub toasts: bool = true,
+    pub theme: Theme = .System,
+    pub profiles: Vec<str> = [],
+}
+
+priv const EVENTS_KEPT_PER_TICKET: u64 = 200
+
+pub fn State.log_event(mut s: State, ticket: str, kind: str, text: str, detail: str) needs { std.sys.Clock } {
+    let at = s.events.ensure(ticket.clone(), [])
+    s.events.with_value_mut(at) { mut events =>
+        events.push(TicketEvent { at: now(), kind: kind.clone(), text: text.clone(), detail: detail.clone() })
+        if events.len() > EVENTS_KEPT_PER_TICKET { events.drop_front(events.len() - EVENTS_KEPT_PER_TICKET) }
+    }
+}
+
+/// The run a new item belongs to: the one it names, else its worker's, else the live run.
+pub fn State.run_for(s: State, ticket: str, named: str) -> str {
+    if !named.is_empty() { return named.clone() }
+    if s.workers.get_view(ticket) is .Some(worker) && !worker.run.is_empty() { return worker.run.clone() }
+    s.run_id()
+}
+
+/// The live run's id, or empty.
+pub fn State.run_id(s: State) -> str {
+    match s.run { .Some(run) => run.id.clone(), .None => "" }
+}
+
+/// The ticket whose PR has to merge before this one's, or empty.
+pub fn State.ahead_of(s: State, ticket: str) -> str {
+    let .Some(run) = s.run else { return "" }
+    for planned in run.tickets {
+        if planned.ticket == ticket { return planned.after.clone() }
+    }
+    ""
+}
+
+/// Where a question is in the list, whether or not it is answered.
+pub fn State.question_index(s: State, id: str) -> Option<u64> {
+    s.questions.find_index { question => question.id == id }
+}
+
+pub fn Question.is_open(q: Question) -> bool { q.answer is .None }
+
+/// Whether it still waits for the user, rather than for someone they passed it on to.
+pub fn Question.is_for_user(q: Question) -> bool { q.answer is .None && q.passed is .None }
+
+/// An enum's word on the wire, such as `held-draft`.
+pub fn word<T: std.Json>(x: T) -> str {
+    let quoted = std.json.encode(x)
+    quoted[1..quoted.len() - 1].clone()
+}

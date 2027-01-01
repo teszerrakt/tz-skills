@@ -52,7 +52,9 @@ describe('install', () => {
 })
 
 test('the version comes from the package, not from a dependency', () => {
-  expect(versionIn('[package]\nname = "ship-ui"\nversion = "1.2.3"\n\n[dependencies]\nserde = { version = "1" }\n')).toBe('1.2.3')
+  expect(
+    versionIn('Package {\n    name: "ship_ui"\n    version: "1.2.3"\n    deps: [\n        Dep { name: "http", version: "1" }\n    ]\n}\n'),
+  ).toBe('1.2.3')
 })
 
 test('a machine nothing is built for is named', () => {

@@ -1,0 +1,94 @@
+// A worker is the session shipping one ticket. It reports its step with `ship-ui status`.
+namespace ship_ui
+
+priv const STOP_REASONS: str =
+    "question, waiting-slot, usage-limit, blocked-by-ticket, gate-failed, review, held-draft, done, merged"
+
+pub struct RecordedStatus {
+    pub worker: Worker,
+    /// Answers the user changed since this worker last checked in.
+    pub revisions: Vec<Revision>,
+    /// A toast worth showing for this status, if any.
+    pub toast: Option<Toast>,
+}
+
+pub fn record_status(mut state: State, body: Fields) -> RecordedStatus needs { std.sys.Clock } fails { Refusal } {
+    let ticket = body.text("ticket", 40)
+    if ticket.is_empty() { fail bad_request("ticket is required") }
+    let stopped: Option<StopReason> = one_of<StopReason>(body, "stopped", STOP_REASONS)?
+
+    let before = state.workers.get_cloned(ticket) ?? Worker { ticket: ticket.clone() }
+    let time = now()
+    let worker = Worker {
+        ticket: ticket.clone(),
+        run: state.run_for(ticket, body.text("run", 40)),
+        doing: body.text("doing", 400),
+        stopped,
+        started_at: if before.started_at.is_empty() { time.clone() } else { before.started_at.clone() },
+        at: time,
+        step: given_or(body.text("step", 40), before.step),
+        pr: given_or(body.text("pr", 300), before.pr),
+        model: given_or(body.text("model", 60), before.model),
+        effort: given_or(body.text("effort", 20), before.effort),
+    }
+    state.workers.insert(ticket.clone(), worker.clone())
+
+    if before.step != worker.step || before.doing != worker.doing || before.stopped != worker.stopped {
+        let detail = if worker.step.is_empty() { "" } else { "step ${worker.step}" }
+        if stopped is .Some(reason) {
+            state.log_event(ticket, word(reason), "Stopped: ${word(reason)}", detail)
+        } else {
+            state.log_event(ticket, "step", if worker.doing.is_empty() { "Working" } else { worker.doing }, detail)
+        }
+    }
+
+    let revisions = deliver_revisions(mut state, worker)
+    let toast = toast_for(worker)
+    RecordedStatus { worker, revisions, toast }
+}
+
+/// What a status leaves out keeps its last value.
+priv fn given_or(given: str, before: str) -> str { if given.is_empty() { before.clone() } else { given.clone() } }
+
+/// The status call is the only moment a running worker can hear about a changed answer.
+priv fn deliver_revisions(mut state: State, worker: Worker) -> Vec<Revision> needs { std.sys.Clock } {
+    let revisions = state.outbox.shift_remove(worker.ticket) ?? []
+    for revision in revisions {
+        for decision in mut state.decisions {
+            if decision.id == revision.decision {
+                decision.delivery = .Some(.Read)
+                decision.read_at = .Some(worker.at.clone())
+                break
+            }
+        }
+        state.log_event(worker.ticket, "read", "Worker read your changed answer", revision.choice)
+    }
+    revisions
+}
+
+priv fn toast_for(worker: Worker) -> Option<Toast> needs { std.sys.Clock } {
+    let ticket = worker.ticket.clone()
+    let to_page = "Open in command center"
+    match worker.stopped? {
+        .UsageLimit => .Some(.Stop { shows: event_toast(
+            worker, "stopped", "Ran out of usage", "The session ended. Its work is safe in the worktree.", to_page,
+        ) }),
+        .GateFailed => .Some(.Stop { shows: event_toast(
+            worker, "stopped", "A check failed", "The worker stopped and will not go on by itself.", to_page,
+        ) }),
+        .Merged => .Some(.Good { shows: event_toast(worker, "merged", "$ticket is merged", "", "Open") }),
+        .Done => .Some(.Good { shows: event_toast(worker, "finished", "$ticket finished its steps", "", "Open") }),
+        .Question | .WaitingSlot | .BlockedByTicket | .Review | .HeldDraft => .None,
+    }
+}
+
+priv fn event_toast(worker: Worker, state: str, title: str, body: str, action: str) -> EventToast needs { std.sys.Clock } {
+    EventToast {
+        tag: worker.ticket.clone(),
+        state: state.clone(),
+        time: clock(worker.at),
+        title: title.clone(),
+        body: given_or(worker.doing, body),
+        action: action.clone(),
+    }
+}

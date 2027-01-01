@@ -1,0 +1,53 @@
+// A decision is an answered question. The user can change one afterwards, from the page or the orchestrator's chat.
+namespace ship_ui
+
+pub fn revise(mut state: State, id: str, body: Fields) -> Decision needs { std.sys.Clock, std.sys.Random } fails { Refusal } {
+    let .Some(at) = state.decisions.find_index { decision => decision.id == id } else { fail not_found("no such decision") }
+    let before = state.decisions[at].clone()
+    let choice = body.text("choice", 400)
+    let note = body.text("note", 2000)
+    if choice.is_empty() { fail bad_request("choice is required") }
+    if choice == before.choice { fail bad_request("that is already the answer") }
+
+    // No status call ever reads the orchestrator's outbox, and a finished worker makes none,
+    // so for those the changed answer becomes a follow-up instead.
+    let finished = match state.workers.get_view(before.ticket) { .Some(worker) => worker.is_finished(), .None => false }
+    let nobody_will_read = before.ticket == ORCHESTRATOR_TICKET || finished
+
+    let time = now()
+    let decision = before.clone()
+    decision.history.push(PastChoice {
+        choice: before.choice.clone(),
+        note: before.note.clone(),
+        at: before.revised_at.clone() ?? before.at.clone(),
+    })
+    decision.choice = choice.clone()
+    decision.note = note.clone()
+    decision.revised_at = .Some(time.clone())
+    decision.delivery = .Some(if nobody_will_read { .FollowUp } else { .Sent })
+    decision.read_at = .None
+
+    if nobody_will_read {
+        let because = if note.is_empty() { "" } else { " $note" }
+        state.follow_ups.push(FollowUp {
+            id: short_id()?,
+            ticket: before.ticket.clone(),
+            sentence: "Changed answer after the work was done. \"${before.question}\" was \"${before.choice}\", now \"$choice\".$because",
+            at: time,
+            from_decision: .Some(before.id.clone()),
+        })
+    } else {
+        state.outbox.push_entry(before.ticket.clone(), Revision {
+            decision: before.id.clone(),
+            question: before.question.clone(),
+            was: before.choice.clone(),
+            choice: choice.clone(),
+            note,
+            at: time,
+        })
+    }
+
+    state.decisions[at] = decision.clone()
+    state.log_event(before.ticket, "changed", "You changed an answer: $choice", "${before.question} (was: ${before.choice})")
+    decision
+}

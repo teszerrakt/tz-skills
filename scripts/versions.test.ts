@@ -29,13 +29,13 @@ test('the repo-rooted plugin ships its skills and agents; a sub-folder plugin sh
 })
 
 test("the command center's binary needs its own bump for a change in the page or the server, not in its docs", () => {
-  const page = ['ship-epic/command-center/web/src/app.tsx']
+  const page = ['ship-epic/command-center/web-blood/src/app.blood']
   expect(unbumped([binary], page, was('1.0.0'), () => '1.0.0')).toEqual(['command center'])
   expect(unbumped([binary], page, was('1.0.0'), () => '1.0.1')).toEqual([])
   expect(unbumped([binary], ['ship-epic/command-center/README.md'], was('1.0.0'), () => '1.0.0')).toEqual([])
 })
 
-test('a version is read from plugin.json and from Cargo.toml', () => {
+test('a version is read from plugin.json and from package.blood', () => {
   expect(version('{ "version": "0.2.0" }')).toBe('0.2.0')
-  expect(version('[package]\nversion = "1.0.0"\n\n[dependencies]\nureq = { version = "3" }\n')).toBe('1.0.0')
+  expect(version('Package {\n    version: "1.0.0"\n    deps: [\n        Dep { name: "http", version: "3" }\n    ]\n}\n')).toBe('1.0.0')
 })

@@ -1,0 +1,37 @@
+// The smallest pieces of a run, for the other tests to build on.
+namespace page
+
+const DONE_AT: str = "2027-01-01T09:00:00Z"
+const EARLIER: str = "2027-01-01T08:00:00Z"
+const LATER: str = "2027-01-01T10:00:00Z"
+
+fn planned(ticket: str, after: str = "", group: i64 = 1) -> RunTicket {
+    RunTicket { ticket: ticket.clone(), after: after.clone(), group, title: ticket.clone() }
+}
+
+/// Checks that let a PR merge now.
+fn green() -> Checks { Checks { ci: .Green, bot: .Reviewed, conflict: .Some(false) } }
+
+fn open_pr(checks: Checks) -> PullRequest { PullRequest { number: 7, checks: .Some(checks.clone()) } }
+
+fn finding(id: str) -> Finding {
+    Finding { ticket: "A", run: "R", id: id.clone(), by: "spec review", severity: .Major, at: LATER }
+}
+
+fn question(id: str) -> Question {
+    Question { id: id.clone(), ticket: "A", question: "Go?", asked_at: LATER, options: [Choice { label: "Yes", exhibit: Exhibit {} }, Choice { label: "No", exhibit: Exhibit {} }] }
+}
+
+fn finished(ticket: str) -> Worker { Worker { ticket: ticket.clone(), step: "12/12", stopped: .Some(.Done) } }
+
+/// A run that plans these tickets.
+fn run_of(plans: Vec<RunTicket>) -> State { State { run: .Some(Run { id: "R", tickets: plans.clone(), target: "main" }) } }
+
+/// A run of one finished ticket, A.
+fn finished_run() -> State {
+    let s = run_of([planned("A")])
+    s.workers.insert("A", finished("A"))
+    s
+}
+
+fn done_event() -> TicketEvent { TicketEvent { at: DONE_AT, kind: "done" } }

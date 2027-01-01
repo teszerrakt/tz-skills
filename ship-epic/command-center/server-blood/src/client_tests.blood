@@ -1,0 +1,18 @@
+namespace ship_ui
+
+test "an option may repeat and keeps its order" {
+    let flags = Flags.parse(["--ticket", "T-1", "--option", "Yes|a", "--option", "No"])
+    assert flags.get("ticket") == "T-1"
+    assert flags.options == ["Yes|a", "No"]
+}
+
+test "a decision is found by its number in a run or by its id" {
+    let decisions: Vec<Decision> = [
+        Decision { id: "aa", run: "one", dn: .Some("D1") },
+        Decision { id: "bb", run: "two", dn: .Some("D1") },
+    ]
+    assert decision_index(decisions, "D1", "") == .Some(0)
+    assert decision_index(decisions, "D1", "two") == .Some(1)
+    assert decision_index(decisions, "bb", "") == .Some(1)
+    assert decision_index(decisions, "D2", "") is .None
+}

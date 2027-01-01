@@ -1,0 +1,327 @@
+// PR and merge state, read through `gh`. GitHub is the only source that knows a PR merged:
+// a worker that finished before the merge, or never ran here, cannot report it.
+namespace ship_ui
+
+priv const PR_QUERY: str = r#"query=query($owner: String!, $name: String!, $n: Int!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $n) {
+    mergeable headRefOid
+    commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 60) { nodes {
+      __typename
+      ... on CheckRun { name status conclusion }
+      ... on StatusContext { context state description }
+    } } } } } }
+    reviews(first: 60) { nodes { author { login } } }
+    comments(last: 40) { nodes { author { login } body } }
+    reviewThreads(first: 100) { nodes { id isResolved path line comments(first: 1) { nodes { author { login } body url } } } }
+  } }
+}"#
+
+@derive(std.Json)
+priv struct CheckNodes { nodes: Vec<Check> }
+
+@derive(std.Json)
+@std.Json(tag: "__typename")
+priv enum Check {
+    CheckRun { name: str, status: str, conclusion: Option<str> },
+    StatusContext { context: str, state: str, description: Option<str> },
+}
+
+priv fn Check.name(check: Check) -> str {
+    match check { .CheckRun { name, .. } => name.clone(), .StatusContext { context, .. } => context.clone() }
+}
+
+priv fn Check.failed(check: Check) -> bool {
+    let result = match check { .CheckRun { conclusion, .. } => conclusion.clone() ?? "", .StatusContext { state, .. } => state.clone() }
+    match result {
+        "FAILURE" | "TIMED_OUT" | "CANCELLED" | "ACTION_REQUIRED" | "STARTUP_FAILURE" | "ERROR" => true,
+        _ => false,
+    }
+}
+
+priv fn Check.is_running(check: Check) -> bool {
+    match check {
+        .CheckRun { status, .. } => status != "COMPLETED",
+        .StatusContext { state, .. } => state == "PENDING" || state == "EXPECTED",
+    }
+}
+
+/// What a status says about itself. A check run says nothing here.
+priv fn Check.description(check: Check) -> str {
+    match check { .CheckRun { .. } => "", .StatusContext { description, .. } => description.clone() ?? "" }
+}
+
+@derive(std.Json)
+priv struct Author { login: str }
+
+/// A review or a comment: who wrote it, and what they wrote.
+@derive(std.Json)
+priv struct Post {
+    /// None when the account is gone.
+    author: Option<Author> = .None,
+    body: str = "",
+    url: str = "",
+}
+
+@derive(std.Json)
+priv struct PostNodes { nodes: Vec<Post> }
+
+priv fn Post.login(post: Post) -> str { match post.author { .Some(author) => author.login.clone(), .None => "" } }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Thread {
+    is_resolved: bool,
+    path: Option<str> = .None,
+    line: Option<u64> = .None,
+    comments: PostNodes,
+}
+
+@derive(std.Json)
+priv struct ThreadNodes { nodes: Vec<Thread> }
+
+@derive(std.Json)
+priv struct Rollup { contexts: CheckNodes }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct CommitChecks { status_check_rollup: Option<Rollup> = .None }
+
+@derive(std.Json)
+priv struct Commit { commit: CommitChecks }
+
+@derive(std.Json)
+priv struct CommitNodes { nodes: Vec<Commit> }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Queried {
+    mergeable: str,
+    head_ref_oid: str,
+    commits: CommitNodes,
+    reviews: PostNodes,
+    comments: PostNodes,
+    review_threads: ThreadNodes,
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct QueriedRepository { pull_request: Queried }
+
+@derive(std.Json)
+priv struct QueriedData { repository: QueriedRepository }
+
+@derive(std.Json)
+priv struct QueryReply { data: QueriedData }
+
+priv fn is_review_bot(name: str) -> bool { name.lower().contains("coderabbit") }
+
+priv fn parse_checks(printed: str) -> Option<Checks> {
+    let reply: QueryReply = try { std.json.decode(printed)? } catch { std.json.Bad { .. } => { return .None } }
+    .Some(checks_of(reply.data.repository.pull_request))
+}
+
+priv fn checks_of(pr: Queried) -> Checks {
+    let ci_checks: Vec<Check> = []
+    let bot_check: Option<Check> = .None
+    if pr.commits.nodes.get_view(0) is .Some(commit) && commit.commit.status_check_rollup is .Some(rollup) {
+        // The review bot posts its own check, which reads green even when it reviewed nothing.
+        for check in rollup.contexts.nodes {
+            if !is_review_bot(check.name()) { ci_checks.push(check.clone()) } else if bot_check is .None { bot_check = .Some(check.clone()) }
+        }
+    }
+    let failing = [check.name() for check in ci_checks if check.failed()]
+    let running = ci_checks.find_index({ check => check.is_running() }) is .Some(_)
+    let threads = pr.review_threads.nodes
+    let open = threads.filter { thread => !thread.is_resolved }.len()
+
+    Checks {
+        ci: if ci_checks.is_empty() { .None } else if !failing.is_empty() { .Failing } else if running { .Running } else { .Green },
+        failing,
+        bot: review_bot(pr.reviews.nodes, pr.comments.nodes, bot_check, !running),
+        threads: open,
+        items: Vec.from_fn(threads.len()) { i => review_item(i, threads[i]) },
+        // GitHub answers UNKNOWN while it recomputes after the base moves; None lets the caller keep its last answer.
+        conflict: if pr.mergeable == "UNKNOWN" { .None } else { .Some(pr.mergeable == "CONFLICTING") },
+        head: first_chars(pr.head_ref_oid, 8),
+    }
+}
+
+/// The bot's own check says what it did; a clean review leaves no review object, only "Review completed".
+/// No bot check once CI has finished means the repo runs no review bot.
+priv fn review_bot(reviews: Vec<Post>, comments: Vec<Post>, check: Option<Check>, ci_done: bool) -> ReviewBot {
+    let said = match check { .Some(check) => check.description().lower(), .None => "" }
+    let has_review = reviews.find_index({ review => is_review_bot(review.login()) }) is .Some(_)
+    if has_review || said.contains("completed") { return .Reviewed }
+    if said.contains("rate limit") { return .Limited }
+    if said.contains("skipped") { return .Skipped }
+    if !said.is_empty() { return .Waiting }
+    for post in comments {
+        if is_review_bot(post.login()) && post.body.lower().contains("rate limited by coderabbit") { return .Limited }
+    }
+    if ci_done { .None } else { .Waiting }
+}
+
+/// A bot's comment opens with a severity tag and a bold title.
+priv fn review_item(index: u64, thread: Thread) -> ReviewItem {
+    let comment = thread.comments.nodes.get_cloned(0) ?? Post {}
+    let opening = first_chars(comment.body, 200).lower()
+    let severity: Severity = if opening.contains("critical") || opening.contains("potential issue") || opening.contains("major") {
+        .Major
+    } else if opening.contains("refactor") || opening.contains("nitpick") || opening.contains("minor") || opening.contains("trivial") {
+        .Minor
+    } else {
+        .Note
+    }
+    let line = match thread.line { .Some(line) => ":$line", .None => "" }
+    ReviewItem {
+        id: "T${index + 1}",
+        by: "PR review",
+        author: comment.login(),
+        url: comment.url.clone(),
+        severity,
+        claim: first_chars(bold_title(comment.body) ?? first_line(comment.body), 300),
+        anchor: match thread.path { .Some(path) => "$path$line", .None => "" },
+        outcome: if thread.is_resolved { .Fixed } else { .Open },
+    }
+}
+
+/// The first **run of words** of 4 to 200 characters on one line.
+priv fn bold_title(body: str) -> Option<str> {
+    let at: u64 = 0
+    while body.find_sub_in(at, body.len(), "**") is .Some(open) {
+        let start = open + 2
+        let end = std.num.min(body.find_byte_in(start, body.len(), 42u8), body.find_byte_in(start, body.len(), 10u8))
+        let length = body[start..end].char_count()
+        if length >= 4 && length <= 200 && body[end..body.len()].starts_with("**") { return .Some(body[start..end].clone()) }
+        at = open + 1
+    }
+    .None
+}
+
+/// The first line with words on it, without HTML tags and Markdown marks.
+priv fn first_line(body: str) -> str {
+    let plain_text = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < body.len() {
+        let byte = body.byte(at)
+        if byte == 60u8 {
+            let close = body.find_byte_in(at, body.len(), 62u8)
+            if close < body.len() { at = close + 1; continue }
+        }
+        let is_mark = byte == 95u8 || byte == 42u8 || byte == 96u8 || byte == 62u8 || byte == 35u8
+        if !is_mark { plain_text.push_byte(byte) }
+        at += 1
+    }
+    for line in (plain_text.to_str() ?? "").lines() {
+        if !trimmed(line).is_empty() { return trimmed(line) }
+    }
+    ""
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Listed {
+    number: u64,
+    title: str,
+    url: str,
+    state: PrState,
+    is_draft: bool,
+    merged_at: Option<str> = .None,
+    head_ref_name: str,
+}
+
+/// Whether the text names the ticket, with a dash or a space after its prefix.
+/// A bare search for TRA-797 also returns PR #797, and TRA-7970.
+priv fn names_ticket(text: str, ticket: str) -> bool {
+    let hay = std.text.ascii_lower_str(text)
+    let dashed = std.text.ascii_lower_str(ticket)
+    let spaced = match (try dashed.split_once("-")) { .Ok(pair) => "${pair.before} ${pair.after}", .Err(_) => dashed.clone() }
+    for id in [dashed, spaced] {
+        let at: u64 = 0
+        while hay.find_sub_in(at, hay.len(), id) is .Some(found) {
+            let end = found + id.len()
+            let starts = found == 0 || !std.text.is_ascii_alnum(hay.byte(found - 1))
+            if starts && (end == hay.len() || !std.text.is_ascii_digit(hay.byte(end))) { return true }
+            at = found + 1
+        }
+    }
+    false
+}
+
+/// The PR that ships a ticket: the one its worker named, else a merged one, else an open one.
+priv fn pick_pr(listed: Vec<Listed>, ticket: str, named: str) -> Option<Listed> {
+    let best: Option<Listed> = .None
+    let best_rank: u64 = 4
+    for pr in listed {
+        let ships_it = names_ticket(pr.title, ticket) || names_ticket(pr.head_ref_name, ticket)
+        if !ships_it || pr.head_ref_name.starts_with("verify/") { continue }
+        let rank: u64 = if pr.url == named { 0 } else { match pr.state { .Merged => 1, .Open => 2, .Closed => 3 } }
+        if rank < best_rank {
+            best = .Some(pr.clone())
+            best_rank = rank
+        }
+    }
+    best
+}
+
+/// The PR that ships this ticket, as GitHub has it now. None when there is none or `gh` could not say.
+pub fn find_pull_request(repo: str, ticket: str, named: str) -> Option<PullRequest> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let printed = output_of("gh", [
+        "pr", "list", "--repo", repo.clone(), "--state", "all", "--limit", "20", "--search", ticket.clone(),
+        "--json", "number,title,url,state,isDraft,mergedAt,headRefName",
+    ], [])?
+    let listed: Vec<Listed> = try { std.json.decode(printed)? } catch { std.json.Bad { .. } => { return .None } }
+    let found = pick_pr(listed, ticket, named)?
+    .Some(PullRequest {
+        number: found.number,
+        title: found.title.clone(),
+        url: found.url.clone(),
+        state: found.state,
+        draft: found.is_draft,
+        merged_at: found.merged_at.clone() ?? "",
+        branch: found.head_ref_name.clone(),
+        checks: if found.state == .Open { read_checks(repo, found.number) } else { .None },
+    })
+}
+
+priv fn read_checks(repo: str, number: u64) -> Option<Checks> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let parts = repo.splitn("/", 2)
+    if parts.len() < 2 { return .None }
+    parse_checks(output_of("gh", [
+        "api", "graphql", "-f", PR_QUERY.clone(), "-F", "owner=${parts[0]}", "-F", "name=${parts[1]}", "-F", "n=$number",
+    ], [])?)
+}
+
+/// The run's own repo, else the one a worker's PR is in, else empty.
+pub fn repo_of_live_run(state: State) -> str {
+    if state.run is .Some(run) && !run.github.is_empty() { return run.github.clone() }
+    for worker in state.workers.values_view() {
+        let host = worker.pr.splitn("github.com/", 2)
+        if host.len() < 2 { continue }
+        let path = host[1].splitn("/pull/", 2)
+        if path.len() == 2 && path[0].split("/").filter({ part => !part.is_empty() }).len() == 2 { return path[0].clone() }
+    }
+    ""
+}
+
+/// This reading with an unknown conflict filled in from the last one, as long as that was for the same commit.
+pub fn PullRequest.settled(pr: PullRequest, before: PullRequest) -> PullRequest {
+    let next = pr.clone()
+    if next.checks is .Some(checks) && checks.conflict is .None {
+        let known: bool = match before.checks { .Some(last) if last.head == checks.head => last.conflict ?? false, _ => false }
+        next.checks = .Some(Checks { conflict: .Some(known), ..checks.clone() })
+    }
+    next
+}
+
+/// Whether the reading says anything the state does not.
+pub fn is_new_reading(state: State, ticket: str, found: PullRequest) -> bool {
+    match state.prs.get_view(ticket) { .Some(before) => found.settled(before) != before, .None => true }
+}
+
+pub fn record_pr(mut state: State, ticket: str, found: PullRequest) needs { std.sys.Clock } {
+    let before = state.prs.get_cloned(ticket) ?? PullRequest {}
+    let next = found.settled(before)
+    if next.state == .Merged && before.state != .Merged { state.log_event(ticket, "merged", "Merged", "#${next.number}") }
+    state.prs.insert(ticket.clone(), next)
+}

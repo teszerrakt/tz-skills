@@ -204,7 +204,7 @@ B — Message: says the search worked and found none, as the frame draws
 ✨ Recommendation: B — the frame is the later word
 ```
 
-**The question shows every source that disagrees**, labelled and linked: a frame as its own cropped picture, text and code as a one-line quote. When someone else owns the answer, the last option is `Ask the <role>`, such as `Ask the designer`, and picking it leaves the row open. The row's file and class stay in the ledger tables above, never in the question. A reader who cannot picture the choice at a glance cannot make it, and deciding it is the only reason the row exists.
+**The question shows every source that disagrees**, labelled and linked: a frame as its own cropped picture, text and code as a one-line quote. When someone else owns the answer, the last option is `Ask stakeholder`, its text names the role, and picking it leaves the row open. The row's file and class stay in the ledger tables above, never in the question. A reader who cannot picture the choice at a glance cannot make it, and deciding it is the only reason the row exists.
 
 The offer to post goes in that same section, as its last block — never as a line of prose:
 

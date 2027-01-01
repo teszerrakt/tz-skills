@@ -1,0 +1,21 @@
+namespace ship_ui
+
+test "windows and macos are named by the os" {
+    assert host_of(Machine { os: .Windows, kernel: "" })? == .Windows
+    assert host_of(Machine { os: .MacOs, kernel: "" })? == .Mac
+}
+
+test "wsl is its own host, display or not" {
+    assert host_of(Machine { kernel: "6.6.87.2-microsoft-standard-WSL2", has_display: true })? == .Wsl
+}
+
+test "linux is a desktop only with a display" {
+    assert host_of(Machine { has_display: true })? == .LinuxDesktop
+    assert host_of(Machine {})? == .LinuxHeadless
+}
+
+test "a chosen host overrides detection and must exist" {
+    assert host_of(Machine { has_display: true, chosen: "linux-headless" })? == .LinuxHeadless
+    let refused = match (try host_of(Machine { chosen: "hyprland" })) { .Ok(_) => "accepted", .Err(refusal) => refusal.message }
+    assert refused == "SHIP_UI_HOST must be one of: windows, wsl, linux-desktop, linux-headless, mac"
+}

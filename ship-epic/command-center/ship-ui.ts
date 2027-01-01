@@ -48,9 +48,9 @@ export function assetFor(machine: string): string {
 }
 
 /** The version this checkout's server has, which names its release. */
-export function versionIn(cargoToml: string): string {
-  const version = /^version = "(.+)"$/m.exec(cargoToml)?.[1]
-  if (!version) throw new Error('server/Cargo.toml names no version')
+export function versionIn(manifest: string): string {
+  const version = /^ {4}version: "(.+)"$/m.exec(manifest)?.[1]
+  if (!version) throw new Error('server-blood/package.blood names no version')
   return version
 }
 
@@ -82,7 +82,9 @@ export async function install(version: string, asset: string, binDir = BIN_DIR, 
 
 function run(binary: string, args: string[]): never {
   // The binary takes this process over, so whoever stops `ask` or `watch` stops the binary itself.
-  if (process.platform !== 'win32' && process.execve) process.execve(binary, [binary, ...args], process.env)
+  // Only this side can look up a home folder that the environment leaves out.
+  const env = { ...process.env, HOME: process.env.HOME || os.homedir() }
+  if (process.platform !== 'win32' && process.execve) process.execve(binary, [binary, ...args], env)
   const { status, error } = spawnSync(binary, args, { stdio: 'inherit' })
   if (error) throw error
   process.exit(status ?? 1)
@@ -90,7 +92,7 @@ function run(binary: string, args: string[]): never {
 
 if (import.meta.main) {
   try {
-    const version = versionIn(fs.readFileSync(path.join(import.meta.dir, 'server/Cargo.toml'), 'utf8'))
+    const version = versionIn(fs.readFileSync(path.join(import.meta.dir, 'server-blood/package.blood'), 'utf8'))
     const binary = process.env.SHIP_UI_BIN || (await install(version, assetFor(`${process.platform}-${process.arch}`)))
     run(binary, process.argv.slice(2))
   } catch (error) {

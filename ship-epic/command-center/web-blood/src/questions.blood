@@ -1,0 +1,54 @@
+// Which questions wait, and for whom.
+namespace page
+
+priv const LETTERS: str = "ABCDEFG"
+
+/// "A" for the first option, as the card in chat letters them.
+pub fn letter(index: u64) -> str {
+    if index < LETTERS.len() { LETTERS[index..index + 1] } else { "" }
+}
+
+pub fn Question.is_open(q: Question) -> bool { q.answer is .None }
+
+/// Whether only the user can move it on.
+pub fn Question.is_for_user(q: Question) -> bool { q.answer is .None && q.passed is .None }
+
+/// Whether the user passed it on to someone who has not answered yet.
+pub fn Question.is_with_others(q: Question) -> bool { q.answer is .None && q.passed is .Some(_) }
+
+/// Why the asker would pick what it recommends. An older question has no such reason.
+pub fn Question.why_pick(q: Question) -> str { if q.why.is_empty() { "" } else { q.because.clone() } }
+
+pub fn Question.recommends(q: Question, index: u64) -> bool { q.recommended == index.to_i64() }
+
+/// How many questions wait for the user.
+pub fn State.waiting(s: State) -> u64 { s.questions.count { q => q.is_for_user() } }
+
+/// What an unanswered question holds up, such as "Stops T-1 at step 9 of 12. T-2 waits behind it."
+pub fn what_waits(id: str, all: Vec<Ticket>) -> str {
+    if id == ORCHESTRATOR_TICKET { return "Asked by the orchestrator about the whole run. It waits for your answer." }
+    let at = ""
+    for ticket in all {
+        if ticket.id == id && ticket.step > 0 { at = " at step ${ticket.step} of ${ticket.steps}" }
+    }
+    let behind = [other.id.clone() for other in all if other.after == id]
+    let waits = if behind.is_empty() {
+        "Nothing else waits on it."
+    } else {
+        "${std.text.join(behind, " and ")} ${if behind.len() == 1 { "waits" } else { "wait" }} behind it."
+    }
+    "Stops $id$at. $waits"
+}
+
+/// How many tickets stand still until the user answers, or nothing when none does.
+pub fn State.stopped_text(s: State) -> str {
+    let stopped: Set<str> = Set.new()
+    for q in s.questions {
+        if q.is_for_user() && q.ticket != ORCHESTRATOR_TICKET { stopped.insert(q.ticket.clone()) }
+    }
+    match stopped.len() {
+        0 => "",
+        1 => "1 ticket is stopped until you answer",
+        n => "$n tickets are stopped until you answer",
+    }
+}

@@ -1,0 +1,466 @@
+// The server for /ship-epic runs: workers post questions and status, the user answers in the browser or on a toast.
+// Listens on 127.0.0.1 only.
+namespace ship_ui
+
+priv const MAX_BODY_BYTES: u64 = 1_000_000
+/// The most of the state one turn of a stream writes, so a slow reader never holds the whole of it in a socket buffer.
+priv const PIECE: u64 = 65_536
+
+/// What every part of the running server shares.
+pub struct App {
+    pub config: view Config,
+    pub store: view std.sync.Shared<std.sync.Mutex<Store>>,
+    server: view http.ServerHandle,
+    /// Asks for a fresh read of GitHub, or of the Claude sessions, before its timer is up.
+    prs_wanted: view std.sync.Channel<bool>,
+    sessions_wanted: view std.sync.Channel<bool>,
+    pub toasts_wanted: view std.sync.Channel<bool>,
+}
+
+/// Tells every listener that the state was saved.
+pub fn App.tell(app: App) {
+    app.server.wake()
+    ask_for(app.toasts_wanted)
+}
+
+pub fn App.with_store<R>(app: App, body: |mut Store| -> R from { body } fails E) -> R fails E {
+    std.sync.Shared.with_mutex(app.store, body)?
+}
+
+/// One waiting notice is enough: the listener looks at everything when it wakes.
+priv fn ask_for(wanted: std.sync.Channel<bool>) { let _ = wanted.try_send(true) }
+
+priv const ONE_DAY_MS: u64 = 86_400_000
+
+pub fn serve(config: Config) needs { System, std.tasks.Tasks } fails { Refusal } {
+    let settings = http.ServerConfig {
+        port: config.port,
+        tick_ms: .Some(1000),
+        // Browsers send every local app's cookies to this port, and a slow phone may take minutes over a large state.
+        config: http.Config {
+            max_body: MAX_BODY_BYTES, max_head: 417_792, max_headers: 100, write_ms: ONE_DAY_MS, idle_ms: ONE_DAY_MS,
+        },
+    }
+    let (listener, handle) = http.BoundServer.bind(settings) catch {
+        // Another command started the server first: that one serves.
+        std.sys.IoError { kind: .Other { code }, .. } if code == std.os.EADDRINUSE => { return },
+        std.sys.IoError { kind, .. } => { fail broken("could not listen on ${config.origin()}: ${kind.message()}") }
+    }
+    defer handle.release()
+    print_line("ship-ui on ${config.origin()}")
+
+    let loaded = match (try Store.load(config)) {
+        .Ok(store) => store,
+        .Err(refusal) => { listener.close(); fail refusal },
+    }
+    let store = std.sync.Shared.new_mutex<Store>(loaded)
+    defer std.sync.Shared.release_mutex(move store)
+    let (prs_wanted, sessions_wanted, toasts_wanted) =
+        (std.sync.Channel.new<bool>(1), std.sync.Channel.new<bool>(1), std.sync.Channel.new<bool>(1))
+    defer {
+        std.sync.Channel.release(move prs_wanted)
+        std.sync.Channel.release(move sessions_wanted)
+        std.sync.Channel.release(move toasts_wanted)
+    }
+    let app = App { config, store, server: handle, prs_wanted, sessions_wanted, toasts_wanted }
+    let archived = try app.with_store({ mut store =>
+        let _ = archive_other_runs(mut store.state, .None, config.runs_dir())?
+        store.save()?
+    })
+    if archived is .Err(refusal) {
+        listener.close()
+        fail refusal
+    }
+    let ended = scope {
+        let prs = fork { keep_prs_fresh(app) }
+        let sessions = fork { keep_sessions_fresh(app) }
+        let toasts = fork { keep_toasts_up(app) }
+        let ended = try run_http(app, move listener)
+        prs_wanted.close()
+        sessions_wanted.close()
+        toasts_wanted.close()
+        let _ = (prs.join(), sessions.join(), toasts.join())
+        ended
+    }
+    if ended is .Err(refusal) { fail refusal }
+}
+
+priv fn run_http(app: App, move listener: http.BoundServer) needs { System } fails { Refusal } {
+    provide { http.SseHub.None, http.WorkerLane.None, http.PipeLane.None, http.Ticker.None, Exchange.CommandCenter(app) } {
+        listener.run() catch {
+            std.sys.IoError { kind, .. } => { fail broken("the server stopped: ${kind.message()}") }
+            _ => { fail broken("two routes conflict") }
+        }
+    }
+}
+
+priv fn keep_toasts_up(app: App) needs { System } {
+    if app.config.toasts_silenced { return }
+    if Backend.available() is .Some(backend) { run_toasts(app, backend) }
+}
+
+/// Reads now, then again each time it is wanted or the wait is up, so two reads never run at once.
+priv fn keep_prs_fresh(app: App) needs { System } {
+    loop {
+        refresh_prs(app)
+        if app.prs_wanted.recv_timeout(PR_REFRESH.to_u64()) is .Err(.Closed) { return }
+    }
+}
+
+priv fn keep_sessions_fresh(app: App) needs { System } {
+    loop {
+        refresh_sessions(app)
+        if app.sessions_wanted.recv_timeout(SESSION_REFRESH.to_u64()) is .Err(.Closed) { return }
+    }
+}
+
+/// Reads every ticket's PR once and saves what changed.
+priv fn refresh_prs(app: App) needs { System } {
+    let (repo, tickets) = app.with_store({ mut store =>
+        let state: view State = store.state
+        let tickets: Vec<(str, str)> = []
+        if state.run is .Some(run) {
+            for planned in run.tickets {
+                let pr = match state.workers.get_view(planned.ticket) { .Some(worker) => worker.pr.clone(), .None => "" }
+                tickets.push((planned.ticket.clone(), pr))
+            }
+        }
+        (repo_of_live_run(state), tickets)
+    })
+    if repo.is_empty() { return }
+    for (ticket, named) in tickets {
+        let .Some(found) = find_pull_request(repo, ticket, named) else { continue }
+        if !app.with_store({ mut store => is_new_reading(store.state, ticket, found) }) { continue }
+        app.with_store({ mut store =>
+            record_pr(mut store.state, ticket, found)
+            store.save()?
+        }) catch { Refusal { message, .. } => std.sys.Stdio.eprintln("could not save the PR of $ticket: $message") }
+        app.tell()
+    }
+}
+
+/// Reads every profile's sessions and saves them when they changed.
+priv fn refresh_sessions(app: App) needs { System } {
+    let (is_running, profiles) = app.with_store({ mut store => (store.state.run is .Some(_), store.state.profiles.clone()) })
+    if !is_running { return }
+    if profiles.is_empty() { profiles.push("") }
+    // A profile that could not be read says nothing about its sessions, so none is marked gone.
+    let .Some(agents) = list_agents(profiles) else { return }
+    let is_news: bool = app.with_store({ mut store =>
+        let next = matched_sessions(store.state, agents)
+        let is_news = store.state.sessions != next
+        if is_news {
+            store.state.sessions = next
+            store.save()?
+        }
+        is_news
+    }) catch {
+        Refusal { message, .. } => {
+            std.sys.Stdio.eprintln("could not save the sessions: $message")
+            false
+        }
+    }
+    if is_news { app.tell() }
+}
+
+priv const STATE: u32 = 1
+priv const EVENTS: u32 = 2
+priv const ATTENTION: u32 = 3
+priv const RUN_LIST: u32 = 4
+priv const WAIT: u32 = 6
+priv const START_RUN: u32 = 7
+priv const SETTINGS: u32 = 8
+priv const STATUS: u32 = 9
+priv const ASK: u32 = 10
+priv const ANSWER: u32 = 11
+priv const PASS: u32 = 12
+priv const PICTURE: u32 = 13
+priv const REVISE: u32 = 14
+priv const FINDING: u32 = 15
+priv const RULE: u32 = 16
+priv const FOLLOW_UP: u32 = 17
+
+/// A reply that is still going out: the event stream, or a wait for one question's answer.
+priv struct Flight {
+    /// The question waited on. Empty on the event stream.
+    question: str = "",
+    deadline: u64 = 0,
+    /// The last version of the state this stream took up.
+    version: u64 = 0,
+    /// What of it still has to be written.
+    pending: str = "",
+    written: u64 = 0,
+}
+
+pub layer Exchange.CommandCenter(app: App): http.Exchange needs { System } {
+    let flights: std.sync.Shared<std.sync.Mutex<Map<u64, Flight>>> = std.sync.Shared.new_mutex<Map<u64, Flight>>(Map.new())
+
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        // An id may hold an encoded slash, which the default policy refuses.
+        let named = http.RoutePolicy { encoding: .Encoded }
+        b.add(.Get, "/api/state", STATE)?
+        b.add(.Get, "/api/events", EVENTS)?
+        b.add(.Get, "/api/attention", ATTENTION)?
+        b.add(.Get, "/api/runs", RUN_LIST)?
+        b.add(.Get, "/api/questions/{id}/wait", WAIT, named)?
+        b.add(.Post, "/api/run", START_RUN)?
+        b.add(.Post, "/api/settings", SETTINGS)?
+        b.add(.Post, "/api/status", STATUS)?
+        b.add(.Post, "/api/questions", ASK)?
+        b.add(.Post, "/api/questions/{id}/answer", ANSWER, named)?
+        b.add(.Post, "/api/questions/{id}/pass", PASS, named)?
+        b.add(.Get, "/pictures/{name}", PICTURE, named)?
+        b.add(.Post, "/api/decisions/{id}/revise", REVISE, named)?
+        b.add(.Post, "/api/findings", FINDING)?
+        b.add(.Post, "/api/findings/rule", RULE)?
+        b.add(.Post, "/api/followups", FOLLOW_UP)?
+    }
+
+    /// Refuses a post from elsewhere before its body is read.
+    fn check_head(meta: http.RequestMeta, req: http.Request) -> http.ExchangeHeadVerdict {
+        if meta.match_status != 200 || req.method() != .Post { return .Proceed }
+        match (try refuse_from_elsewhere(app.config, req)) {
+            .Ok(_) => .Proceed,
+            .Err(refusal) => .Reply(refusal_reply(refusal)),
+        }
+    }
+
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        if meta.route_id == EVENTS {
+            std.sync.Shared.with_mutex(flights) { mut all => all.insert(meta.request_id, Flight {}) }
+            return .Pull { head: http.ResponseHead.sse(), flight: http.FlightId.new(meta.request_id) }
+        }
+        if meta.route_id == WAIT {
+            let question = path_part(req)
+            if (try app.read_question(question)) is .Err(refusal) { return .Reply(refusal_reply(refusal)) }
+            let flight = Flight { question, deadline: std.sys.Clock.now() + ANSWER_WAIT.to_u64() }
+            std.sync.Shared.with_mutex(flights) { mut all => all.insert(meta.request_id, flight) }
+            let head = http.ResponseHead.ok().with_content_type("application/json") ?? http.ResponseHead.ok()
+            return .Pull { head, flight: http.FlightId.new(meta.request_id) }
+        }
+        .Reply(try { app.reply(meta, req)? } catch { refusal => refusal_reply(refusal) })
+    }
+
+    fn on_send(_meta: http.RequestMeta, mut head: http.ResponseHead) {
+        head = head.clone().with_header("Cache-Control", "no-store") ?? head.clone()
+    }
+
+    fn pull(_meta: http.RequestMeta, id: http.FlightId, mut out: std.bytes.Bytes) -> http.PullStep {
+        let .Some(flight) = std.sync.Shared.with_mutex(flights) { mut all => all.remove(id.raw()) } else { return .Done }
+        let step = if flight.question.is_empty() { app.write_events(mut flight, mut out) } else { app.write_answer(flight, mut out) }
+        std.sync.Shared.with_mutex(flights) { mut all => all.insert(id.raw(), flight) }
+        step
+    }
+
+    fn on_close(meta: http.RequestMeta, _reason: http.StreamCloseReason) {
+        let _ = std.sync.Shared.with_mutex(flights) { mut all => all.remove(meta.request_id) }
+    }
+}
+
+/// Server-sent events: the whole state now, then again after every change.
+priv fn App.write_events(app: App, mut flight: Flight, mut out: std.bytes.Bytes) -> http.PullStep {
+    if flight.written == flight.pending.len() {
+        let fresh: Option<(u64, str)> = app.with_store({ mut store =>
+            if store.version == flight.version { .None } else { .Some((store.version, "data: ${store.json}\n\n")) }
+        })
+        let .Some((version, text)) = fresh else { return .Wait }
+        flight.version = version
+        flight.pending = text
+        flight.written = 0
+    }
+    let count = std.num.min(PIECE, flight.pending.len() - flight.written)
+    out.push_str_range(flight.pending, flight.written, count)
+    flight.written += count
+    .More
+}
+
+/// The answer, or `{"pending": true}` after a while so the CLI asks again.
+/// Long-polling keeps a sleeping laptop or a restarted server from losing the answer.
+priv fn App.write_answer(app: App, flight: Flight, mut out: std.bytes.Bytes) -> http.PullStep needs { std.sys.Clock } {
+    // A question that went away with its run reads as pending: the next request says so with a status.
+    let answered: Option<Answer> = match (try app.read_question(flight.question)) {
+        .Ok(question) => {
+            if question.answer is .None && std.sys.Clock.now() < flight.deadline { return .Wait }
+            question.answer.clone()
+        }
+        .Err(_) => .None,
+    }
+    out.push_str(match answered { .Some(answer) => std.json.encode(answer), .None => "{\"pending\":true}" })
+    .Done
+}
+
+priv fn App.read_question(app: App, id: str) -> Question fails { Refusal } {
+    app.with_store({ mut store => store.state.questions[find_question(store.state, id)?].clone() })?
+}
+
+priv fn App.reply(app: App, meta: http.RequestMeta, req: http.Request) -> http.Response needs { System } fails { Refusal } {
+    let id = path_part(req)
+    match meta.route_id {
+        STATE => app.state_reply(),
+        ATTENTION => json_reply(200, app.with_store({ mut store => attention(store.state, app.config.quiet_after, std.time.wall_ns()) })),
+        RUN_LIST => match asked_run(req) {
+            // The live state for the live run's id, an archive for any other.
+            .Some(run_id) => {
+                let is_live = app.with_store({ mut store => store.state.run is .Some(run) && run.id == run_id })
+                if is_live { app.state_reply() } else { json_reply(200, archived_run(app.config.runs_dir(), run_id)?) }
+            }
+            .None => json_reply(200, list_runs(app.with_store({ mut store => store.state.run.clone() }), app.config.runs_dir()))
+        }
+        PICTURE => {
+            let .Some(bytes) = read_picture(app.config.pictures_dir(), id) else { fail not_found("no such picture") }
+            http.Response.bytes(200, bytes).with_content_type(picture_type(id) ?? "application/octet-stream")
+        }
+        route if route == http.NO_ROUTE => page_reply(meta, req)?,
+        changing => {
+            let body = posted(req)?
+            let reply = app.with_store({ mut store =>
+                let reply = app.change(mut store, changing, id, body)?
+                store.save()?
+                reply
+            })?
+            app.tell()
+            reply
+        }
+    }
+}
+
+/// The part of the path that names one thing, such as a run's id. The page sends a space in it as %20.
+priv fn path_part(req: http.Request) -> str {
+    let raw = req.param(0) ?? ""
+    let part: str = ""
+    try { std.url.decode_segment(raw, mut part)? } catch { std.Malformed { .. } => { return raw } }
+    part
+}
+
+/// The id in `/api/runs?id=`. A run may be named by a link, and the router refuses a path with `//` or `..` in it.
+priv fn asked_run(req: http.Request) -> Option<str> {
+    let query = std.bytes.to_str(req.query()) ?? ""
+    let raw = query.strip_prefix("id=") ?? ""
+    if raw.is_empty() { return .None }
+    let id: str = ""
+    try { std.url.decode_segment(raw, mut id)? } catch { std.Malformed { .. } => { return .Some(raw.clone()) } }
+    .Some(id)
+}
+
+/// Makes the change a post asks for. The caller saves it, and a refused one saves nothing.
+priv fn App.change(app: App, mut store: Store, route: u32, id: str, body: Fields) -> http.Response
+    needs { System } fails { Refusal }
+{
+    match route {
+        START_RUN => {
+            let run = start_run(mut store.state, body, app.config.runs_dir())?
+            ask_for(app.sessions_wanted)
+            ask_for(app.prs_wanted)
+            json_reply(200, run)
+        }
+        SETTINGS => app.change_settings(mut store.state, body)?,
+        STATUS => app.record_status(mut store, body)?,
+        ASK => json_reply(201, Asked { id: ask(mut store.state, body)? }),
+        ANSWER => json_reply(200, answer_from_request(mut store.state, id, body)?),
+        PASS => json_reply(200, pass_on(mut store.state, id)?),
+        REVISE => json_reply(200, revise(mut store.state, id, body)?),
+        FINDING => match record_finding(mut store.state, body)? {
+            .New(finding) => json_reply(201, finding),
+            .Updated(finding) => json_reply(200, finding),
+            .Verdict(review) => json_reply(201, review),
+        },
+        RULE => json_reply(200, rule_on(mut store.state, body)?),
+        FOLLOW_UP => {
+            add_follow_up(mut store.state, body)?
+            json_reply(201, Done {})
+        }
+        _ => fail not_found("not found"),
+    }
+}
+
+@derive(std.Json)
+priv struct Asked { id: str }
+
+@derive(std.Json)
+priv struct Done { ok: bool = true }
+
+@derive(std.Json)
+priv struct StatusReply { ok: bool = true, revisions: Vec<Revision> }
+
+priv fn json_reply<T: std.Json>(status: u16, value: T) -> http.Response { http.Response.json(status, value) }
+
+priv fn refusal_reply(refusal: Refusal) -> http.Response {
+    http.Response.text(refusal.status, refusal.body()).with_content_type("application/json")
+}
+
+priv fn App.state_reply(app: App) -> http.Response {
+    let json = app.with_store({ mut store => store.json.clone() })
+    http.Response.text(200, json).with_content_type("application/json")
+}
+
+priv fn App.change_settings(app: App, mut state: State, body: Fields) -> http.Response needs { std.sys.Env, std.sys.Fs } fails { Refusal } {
+    let settings = change_settings(mut state, body)?
+    if body.is_list("profiles") { ask_for(app.sessions_wanted) }
+    json_reply(200, settings)
+}
+
+priv fn App.record_status(app: App, mut store: Store, body: Fields) -> http.Response needs { std.sys.Clock } fails { Refusal } {
+    let recorded = record_status(mut store.state, body)?
+    if recorded.toast is .Some(toast) { store.toast_events.push(toast.clone()) }
+    if !body.text("pr", 1).is_empty() || recorded.worker.stopped is .Some(_) { ask_for(app.prs_wanted) }
+    if !store.state.sessions.contains(recorded.worker.ticket) { ask_for(app.sessions_wanted) }
+    json_reply(200, StatusReply { revisions: recorded.revisions.clone() })
+}
+
+/// A POST body that may change the state. An empty one has no fields.
+priv fn posted(req: http.Request) -> Fields fails { Refusal } {
+    let bytes = req.body_bytes()
+    if bytes.is_empty() { return Fields { body: std.json.Value.Null } }
+    let text = std.bytes.to_str(bytes) catch { std.Malformed { .. } => { fail bad_request("the body is not text") } }
+    let body: std.json.Value = std.json.decode(text) catch { bad => { fail bad_request("the body is not JSON: ${json_problem(bad)}") } }
+    if !(body is .Object { .. }) { fail bad_request("the body is not an object") }
+    Fields { body }
+}
+
+/// Only JSON, sent by a session's CLI or by our own page.
+priv fn refuse_from_elsewhere(config: Config, req: http.Request) needs { std.sys.Fs } fails { Refusal } {
+    // A browser page on another site can post here; a worker's CLI sends no Origin at all.
+    // An origin that is not text reads as none, so its presence is what counts.
+    let has_origin = (try http.header(req.rx.view_of(), req.head(), "Origin")) is .Ok(_)
+    if has_origin && !is_allowed(req.header("Origin") ?? "", config) { fail Refusal { status: 403, message: "origin" } }
+    if !(req.header("Content-Type") ?? "").starts_with("application/json") { fail Refusal { status: 415, message: "json only" } }
+    if (std.num.parse_u64(req.header("Content-Length") ?? "0") ?? 0) > MAX_BODY_BYTES {
+        fail Refusal { status: 413, message: "body too large" }
+    }
+}
+
+/// The extra origins are a file, not an env var: whichever command starts the server first would set its env.
+priv fn is_allowed(origin: str, config: Config) -> bool needs { std.sys.Fs } {
+    if origin == config.origin() || origin == "http://localhost:${config.port}" { return true }
+    let extra = std.sys.Fs.read_text(config.origins_file()) ?? ""
+    extra.lines().find_index({ line => trimmed(line) == origin }) is .Some(_)
+}
+
+/// The page, built by web-blood/build.ts into web-blood/dist and carried inside the binary.
+priv fn page_reply(meta: http.RequestMeta, req: http.Request) -> http.Response fails { Refusal } {
+    if meta.match_status == 405 { fail not_found("not found") }
+    if req.method() != .Get && req.method() != .Head {
+        let refused = http.Response.empty(405)
+        return refused.with_header("Allow", "GET,HEAD")
+    }
+    let asked = std.bytes.to_str(req.path()) ?? ""
+    let path = if asked == "/" { "index.html" } else { asked.strip_prefix("/") ?? asked }
+    if page_file(path) is .Some(bytes) { return http.Response.bytes(200, bytes).with_content_type(page_type(path)) }
+    if path == "index.html" { fail Refusal { status: 500, message: "this binary has no page: build web-blood/ first" } }
+    fail not_found("not found")
+}
+
+priv fn page_type(path: str) -> str {
+    let dot = path.rfind(".") ?? return "application/octet-stream"
+    match path[dot..path.len()] {
+        ".html" => "text/html",
+        ".js" => "text/javascript",
+        ".css" => "text/css",
+        ".svg" => "image/svg+xml",
+        ".png" => "image/png",
+        ".woff2" => "font/woff2",
+        ".wasm" => "application/wasm",
+        ".json" => "application/json",
+        _ => "application/octet-stream",
+    }
+}

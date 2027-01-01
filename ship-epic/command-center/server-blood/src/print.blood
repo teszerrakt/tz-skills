@@ -1,0 +1,6 @@
+namespace ship_ui
+
+/// One line on stdout. Nobody reads the next one after a closed pipe, and `watch` would run on forever.
+pub fn print_line(line: str) needs { std.sys.Stdio, std.sys.Process } {
+    std.sys.Stdio.write_out("$line\n") catch { std.sys.IoError { .. } => std.sys.Process.exit(101) }
+}

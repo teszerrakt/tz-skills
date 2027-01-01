@@ -1,0 +1,110 @@
+namespace ship_ui
+
+priv fn bot_says(description: str) -> Option<Check> {
+    .Some(.StatusContext { context: "CodeRabbit", state: "SUCCESS", description: .Some(description.clone()) })
+}
+
+test "no bot check once CI has finished means the repo runs no review bot" {
+    assert review_bot([], [], .None, true) == .None
+    assert review_bot([], [], .None, false) == .Waiting
+}
+
+test "the bot's own check says what it did whatever CI does" {
+    assert review_bot([], [], bot_says("Review in progress"), true) == .Waiting
+    assert review_bot([], [], bot_says("Review rate limited"), true) == .Limited
+    assert review_bot([], [], bot_says("Review completed"), false) == .Reviewed
+}
+
+priv fn reply(checks: str, threads: str) -> str {
+    let rollup = "{\"commit\": {\"statusCheckRollup\": {\"contexts\": {\"nodes\": $checks}}}}"
+    let pr = "{\"mergeable\": \"UNKNOWN\", \"headRefOid\": \"0123456789abcdef\", \"commits\": {\"nodes\": [$rollup]}, \"reviews\": {\"nodes\": [{\"author\": null}]}, \"comments\": {\"nodes\": []}, \"reviewThreads\": {\"nodes\": $threads}}"
+    "{\"data\": {\"repository\": {\"pullRequest\": $pr}}}"
+}
+
+test "the bot's check is left out of CI" {
+    let checks = r#"[
+        {"__typename": "CheckRun", "name": "test", "status": "COMPLETED", "conclusion": "FAILURE"},
+        {"__typename": "CheckRun", "name": "lint", "status": "IN_PROGRESS", "conclusion": null},
+        {"__typename": "StatusContext", "context": "CodeRabbit", "state": "SUCCESS", "description": "Review skipped"}
+    ]"#
+    let read = parse_checks(reply(checks, "[]")).get()?
+    assert read.ci == .Failing && read.bot == .Skipped && read.conflict is .None
+    std.test.assert_eq("failing", std.text.join(read.failing, ","), "test")
+    std.test.assert_eq("head", read.head, "01234567")
+}
+
+test "a review thread reads as a finding" {
+    let threads = r#"[
+        {"isResolved": false, "path": "src/a.ts", "line": 7, "comments": {"nodes": [{"author": {"login": "coderabbitai"}, "body": "_Potential issue_ | _Major_\n\n**Guard the empty list.**\n\nDetails.", "url": "u"}]}},
+        {"isResolved": true, "path": "src/b.ts", "line": null, "comments": {"nodes": [{"author": null, "body": "<b>please</b> `rename`", "url": ""}]}}
+    ]"#
+    let read = parse_checks(reply("[]", threads)).get()?
+    assert read.threads == 1 && read.ci == .None
+    let items = read.items.map { item => "${item.id} ${item.claim} ${item.anchor} ${word(item.severity)} ${word(item.outcome)}" }
+    std.test.assert_eq("first", items[0], "T1 Guard the empty list. src/a.ts:7 major open")
+    std.test.assert_eq("second", items[1], "T2 please rename src/b.ts note fixed")
+}
+
+priv fn listed(number: u64, title: str, branch: str, state: PrState) -> Listed {
+    Listed {
+        number,
+        title: title.clone(),
+        url: "https://github.com/a/b/pull/$number",
+        state,
+        is_draft: false,
+        head_ref_name: branch.clone(),
+    }
+}
+
+priv fn picked(found: Vec<Listed>, ticket: str, named: str) -> u64 {
+    match pick_pr(found, ticket, named) { .Some(pr) => pr.number, .None => 0 }
+}
+
+test "the ticket must be in the title or the branch" {
+    let found: Vec<Listed> = [
+        listed(797, "Unrelated", "fix/other", .Merged),
+        listed(1, "TRA-7970 another", "tra-7970", .Merged),
+        listed(2, "Check it", "verify/tra-797", .Merged),
+        listed(3, "Totals", "feat/tra-797-totals", .Open),
+    ]
+    assert picked(found, "TRA-797", "") == 3
+    assert picked([listed(4, "Totals (tra 797)", "x", .Open)], "TRA-797", "") == 4
+    assert picked([listed(5, "XTRA-797", "x", .Open)], "TRA-797", "") == 0
+}
+
+test "the PR its worker named wins, then a merged one" {
+    let found: Vec<Listed> = [listed(1, "TRA-1", "a", .Closed), listed(2, "TRA-1", "b", .Open), listed(3, "TRA-1", "c", .Merged)]
+    assert picked(found, "TRA-1", "") == 3
+    assert picked(found, "TRA-1", "https://github.com/a/b/pull/2") == 2
+}
+
+priv fn reading(head: str, conflict: Option<bool>) -> PullRequest {
+    PullRequest { checks: .Some(Checks { head: head.clone(), conflict }) }
+}
+
+test "an unknown conflict keeps the last answer for the same commit" {
+    let before = reading("a", .Some(true))
+    assert (reading("a", .None).settled(before).checks.get()?).conflict is .Some(true)
+    assert (reading("b", .None).settled(before).checks.get()?).conflict is .Some(false)
+}
+
+test "a merge is recorded once" {
+    provide { std.sys.Clock.Live } {
+        let state = State {}
+        for _ in 0..2 { record_pr(mut state, "T-1", PullRequest { number: 5, state: .Merged }) }
+        assert (state.events.get("T-1")?).len() == 1
+    }
+}
+
+test "the repo is the run's own, else the one a worker's PR is in" {
+    let state = State {}
+    state.workers.insert("T-1", Worker { ticket: "T-1", pr: "https://github.com/a/b/pull/7" })
+    std.test.assert_eq("worker", repo_of_live_run(state), "a/b")
+    state.run = .Some(Run { github: "c/d" })
+    std.test.assert_eq("run", repo_of_live_run(state), "c/d")
+}
+
+test "a line of blank characters is no claim, and only plain letters fold" {
+    std.test.assert_eq("claim", first_line("\u{a0}\n\u{3000}real line"), "real line")
+    assert names_ticket("shop-7: fix", "SHOP-7") && !names_ticket("\u{e4}b-1", "\u{c4}B-1")
+}

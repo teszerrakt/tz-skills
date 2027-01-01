@@ -1,0 +1,60 @@
+// What a source, an option or a card's context shows.
+namespace page
+
+/// What a mock's classes look like: the `.mock` rules of card-html.ts in the question-marker skill, on paper in both themes.
+priv fn mock_page(body: str) -> html.Html {
+    html"""
+        <!doctype html><style>
+        html,body{margin:0;overflow-y:hidden}
+        main{display:flow-root;box-sizing:border-box;padding:8px 10px;color:#1c1917;font:13px/1.5 system-ui,sans-serif}
+        table{border-collapse:collapse;width:100%}
+        th,td{padding:4px 6px;border-bottom:1px solid #e7e5e4;text-align:left;vertical-align:top}
+        th{font-size:11px;font-weight:400;color:#78716c}
+        hr{border:0;border-top:1px solid #e7e5e4;margin:8px -10px}
+        .muted{color:#78716c;font-size:12px}.link{color:#1d4ed8}.off{opacity:.4}
+        .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+        .chip{display:inline-block;border:1px solid #d6d3d1;border-radius:99px;padding:2px 9px;margin:2px;font-size:12px;white-space:nowrap}
+        .chip.on{border-color:#1d4ed8;background:#e8eefc;color:#1d4ed8}
+        .check,.radio{display:inline-block;box-sizing:border-box;width:14px;height:14px;border:1px solid #a8a29e;border-radius:3px;vertical-align:-2px;margin-right:6px}
+        .radio{border-radius:50%}.check.on{background:#1d4ed8;border-color:#1d4ed8}.radio.on{border:4px solid #1d4ed8}
+        .head{background:#44403c;color:#ffffff;margin:-8px -10px 8px;padding:7px 10px}
+        .bar{background:#1c1917;color:#ffffff;margin:8px -10px -8px;padding:7px 10px;font-size:12px}
+        </style><main>${html.Html.raw_trusted(body.clone())}</main>
+        """
+}
+
+/// A session's HTML in a frame that runs no scripts, so nothing in it can answer for the user.
+priv fn mock(body: str, name: str) -> html.Html {
+    html"<div class='exhibit-paper'><iframe class='exhibit-mock' title='$name' sandbox='allow-same-origin' srcdoc='${mock_page(body)}'></iframe></div>"
+}
+
+priv fn diff(text: str) -> html.Html {
+    let lines = [
+        html"<span class='${if line.starts_with("+") { "exhibit-added" } else if line.starts_with("-") { "exhibit-removed" } else { "" }}'>$line\n</span>"
+        for line in text.split("\n")
+    ]
+    html"<pre class='exhibit exhibit-block'>\n$lines</pre>"
+}
+
+/// Rows, the first one the header.
+priv fn table(rows: Vec<Vec<str>>) -> html.Html {
+    let head = [html"<th class='exhibit-cell exhibit-head'>${words(cell)}</th>" for cell in rows[0]]
+    let body = [html"<tr>${[html"<td class='exhibit-cell'>${words(cell)}</td>" for cell in rows[i]]}</tr>" for i in 1..rows.len()]
+    html"<div class='exhibit exhibit-scroll'><table class='exhibit-table'><thead><tr>$head</tr></thead><tbody>$body</tbody></table></div>"
+}
+
+fn Exhibit.is_shown(e: Exhibit) -> bool {
+    e.image is .Some(_) || e.quote is .Some(_) || e.code is .Some(_) || e.diff is .Some(_) || e.json is .Some(_) || e.table is .Some(_) || e.html is .Some(_)
+}
+
+fn exhibit(e: Exhibit, name: str) -> html.Html {
+    // A picture opens at its full size: a crop beside two others is small.
+    if e.image is .Some(url) { return html"<a class='exhibit-paper' href='$url' target='_blank' rel='noopener'><img class='exhibit-picture' src='$url' alt='$name'></a>" }
+    if e.quote is .Some(text) { return html"<blockquote class='exhibit exhibit-quote'>${words(text)}</blockquote>" }
+    if e.code is .Some(text) { return html"<pre class='exhibit exhibit-block'>\n$text</pre>" }
+    if e.diff is .Some(text) { return diff(text) }
+    if e.json is .Some(value) { return html"<pre class='exhibit exhibit-block'>\n${std.json.encode_pretty(value)}</pre>" }
+    if e.table is .Some(rows) && !rows.is_empty() { return table(rows) }
+    if e.html is .Some(body) { return mock(body, name) }
+    html""
+}

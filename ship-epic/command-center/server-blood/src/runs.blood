@@ -1,0 +1,250 @@
+// A run is what one /ship-epic invocation ships. One run is live; the others are archived under runs/.
+namespace ship_ui
+
+priv const MAX_TICKETS: u64 = 60
+/// Where items that name no run go, when nothing says which run they came from.
+priv const UNNAMED_RUN: str = "earlier"
+
+/// Records what the run ships. A new run id archives everything that belongs to the run before it.
+pub fn start_run(mut state: State, body: Fields, runs_dir: str) -> Run needs { std.sys.Clock, std.sys.Fs } fails { Refusal } {
+    let id = body.text("id", 40)
+    if id.is_empty() { fail bad_request("id is required") }
+
+    let started_at = body.text("startedAt", 40)
+    let tickets: Vec<RunTicket> = []
+    let planned = body.list("tickets")
+    for i in 0..std.num.min(planned.len(), MAX_TICKETS) {
+        if planned_ticket(Fields { body: planned[i].clone() }) is .Some(ticket) { tickets.push(ticket.clone()) }
+    }
+    let run = Run {
+        id,
+        title: body.text("title", 200),
+        summary: body.text("summary", 600),
+        repo: body.text("repo", 80),
+        afk: body.flag("afk") ?? false,
+        target: body.text("target", 80),
+        place: body.text("where", 120),
+        github: body.text("github", 120),
+        started_at: if started_at.is_empty() { now() } else { started_at },
+        tickets,
+    }
+
+    let previous = std.mem.replace(mut state.run, .Some(run.clone()))
+    let same_run = match previous { .Some(before) => before.id == run.id, .None => false }
+    if !same_run {
+        state.sessions.clear()
+        // Nobody is at the screen for an --afk run; the switch on the page turns toasts back on.
+        state.toasts = !run.afk
+    }
+    let _ = archive_other_runs(mut state, previous, runs_dir)?
+    run
+}
+
+priv fn planned_ticket(planned: Fields) -> Option<RunTicket> {
+    let ticket = planned.text("ticket", 40)
+    if ticket.is_empty() { return .None }
+    let group = planned.whole_number("group") ?? (std.num.parse_i64(planned.text("group", 20)) ?? 0)
+    .Some(RunTicket {
+        ticket,
+        title: planned.text("title", 200),
+        group: if group > 0 && group <= std.u32.MAX.to_i64() { group.to_u32() } else { 1 },
+        after: planned.text("after", 40),
+        url: planned.text("url", 300),
+    })
+}
+
+/// A run that is no longer live, with everything that belonged to it.
+@derive(std.Json, std.Eq)
+@std.Json(rename_all: "camelCase")
+pub struct Archive {
+    pub run: Run = Run {},
+    @std.Json(omit_empty)
+    pub workers: Map<str, Worker> = Map.new(),
+    @std.Json(omit_empty)
+    pub prs: Map<str, PullRequest> = Map.new(),
+    @std.Json(omit_empty)
+    pub events: Map<str, Vec<TicketEvent>> = Map.new(),
+    @std.Json(omit_empty)
+    pub outbox: Map<str, Vec<Revision>> = Map.new(),
+    @std.Json(omit_empty)
+    pub follow_ups: Vec<FollowUp> = [],
+    @std.Json(omit_empty)
+    pub questions: Vec<Question> = [],
+    @std.Json(omit_empty)
+    pub decisions: Vec<Decision> = [],
+    @std.Json(omit_empty)
+    pub findings: Vec<Finding> = [],
+    @std.Json(omit_empty)
+    pub reviews: Vec<Review> = [],
+}
+
+/// Sorts what leaves the live state into one archive per run.
+priv struct Leaving {
+    live_run: str,
+    /// The tickets that stay.
+    live_tickets: Map<str, bool>,
+    run_of_worker: Map<str, str>,
+    /// Where an item goes that names no run and whose worker names none.
+    otherwise: str,
+    archives: Vec<Archive>,
+}
+
+priv fn Leaving.stays(l: Leaving, run: str, ticket: str) -> bool {
+    run == l.live_run || (run.is_empty() && l.live_tickets.contains(ticket))
+}
+
+/// Which archive takes the item: its run's, else its ticket's worker's run's, else the run being replaced.
+/// Until it is written, an archive's `run.id` only names its file.
+priv fn Leaving.archive_for(mut l: Leaving, run: str, ticket: str) -> u64 {
+    let worker_run = l.run_of_worker.get_cloned(ticket) ?? ""
+    let id = if !run.is_empty() { run.clone() } else if !worker_run.is_empty() { worker_run } else { l.otherwise.clone() }
+    if l.archives.find_index({ archive => archive.run.id == id }) is .Some(at) { return at }
+    l.archives.push(Archive { run: Run { id } })
+    l.archives.len() - 1
+}
+
+/// Takes the items of tickets that do not stay.
+priv fn Leaving.take_keyed<T: std.Storable>(l: Leaving, mut items: Map<str, T>) -> Vec<(str, T)> {
+    let gone: Vec<(str, T)> = []
+    let all = std.mem.replace(mut items, Map.new())
+    for (ticket, item) in move all.into_entries() {
+        if l.live_tickets.contains(ticket) { items.insert(ticket, item) } else { gone.push((ticket, item)) }
+    }
+    gone
+}
+
+/// Moves everything that is not the live run's into runs/<id>.json, so the page never lists another run's workers.
+/// Returns whether anything moved.
+pub fn archive_other_runs(mut state: State, previous: Option<Run>, runs_dir: str) -> bool needs { std.sys.Fs } fails { Refusal } {
+    let .Some(live) = state.run.clone() else { return false }
+    let live_tickets: Map<str, bool> = Map.new()
+    for planned in live.tickets { live_tickets.insert(planned.ticket.clone(), true) }
+    let run_of_worker: Map<str, str> = Map.new()
+    for ticket in state.workers.keys_view() {
+        let .Some(worker) = state.workers.get_view(ticket) else { continue }
+        if worker.run == live.id { live_tickets.insert(ticket.clone(), true) }
+        run_of_worker.insert(ticket.clone(), worker.run.clone())
+    }
+    let otherwise = match previous { .Some(run) if !run.id.is_empty() => run.id.clone(), _ => UNNAMED_RUN.clone() }
+    let leaving = Leaving { live_run: live.id, live_tickets, run_of_worker, otherwise, archives: [] }
+
+    for (ticket, worker) in move leaving.take_keyed(mut state.workers) {
+        let at = leaving.archive_for("", ticket)
+        leaving.archives[at].workers.insert(ticket, worker)
+    }
+    for (ticket, pr) in move leaving.take_keyed(mut state.prs) {
+        let at = leaving.archive_for("", ticket)
+        leaving.archives[at].prs.insert(ticket, pr)
+    }
+    for (ticket, events) in move leaving.take_keyed(mut state.events) {
+        let at = leaving.archive_for("", ticket)
+        leaving.archives[at].events.insert(ticket, events)
+    }
+    for (ticket, revisions) in move leaving.take_keyed(mut state.outbox) {
+        let at = leaving.archive_for("", ticket)
+        leaving.archives[at].outbox.insert(ticket, revisions)
+    }
+    for item in move std.mem.replace(mut state.follow_ups, []) {
+        if leaving.stays("", item.ticket) { state.follow_ups.push(item); continue }
+        let at = leaving.archive_for("", item.ticket)
+        leaving.archives[at].follow_ups.push(item)
+    }
+    for item in move std.mem.replace(mut state.questions, []) {
+        // An open one stays whatever run it is from: its worker still waits for the answer.
+        if item.is_open() || leaving.stays(item.run, item.ticket) { state.questions.push(item); continue }
+        let at = leaving.archive_for(item.run, item.ticket)
+        leaving.archives[at].questions.push(item)
+    }
+    for item in move std.mem.replace(mut state.decisions, []) {
+        if leaving.stays(item.run, item.ticket) { state.decisions.push(item); continue }
+        let at = leaving.archive_for(item.run, item.ticket)
+        leaving.archives[at].decisions.push(item)
+    }
+    for item in move std.mem.replace(mut state.findings, []) {
+        if leaving.stays(item.run, item.ticket) { state.findings.push(item); continue }
+        let at = leaving.archive_for(item.run, item.ticket)
+        leaving.archives[at].findings.push(item)
+    }
+    for item in move std.mem.replace(mut state.reviews, []) {
+        if leaving.stays(item.run, item.ticket) { state.reviews.push(item); continue }
+        let at = leaving.archive_for(item.run, item.ticket)
+        leaving.archives[at].reviews.push(item)
+    }
+
+    let moved = !leaving.archives.is_empty()
+    for items in move leaving.archives { add_to_archive(move items, previous, runs_dir)? }
+    moved
+}
+
+/// Adds what left the live state to what the run's archive already held.
+priv fn add_to_archive(move items: Archive, previous: Option<Run>, runs_dir: str) needs { std.sys.Fs } fails { Refusal } {
+    let Archive { run: named, workers, prs, events, outbox, follow_ups, questions, decisions, findings, reviews } = move items
+    let archive = read_archive(runs_dir, named.id)? ?? Archive {}
+    if previous is .Some(run) && run.id == named.id {
+        archive.run = run.clone()
+    } else if archive.run.id.is_empty() {
+        archive.run.id = named.id.clone()
+    }
+    for (ticket, worker) in move workers.into_entries() { archive.workers.insert(ticket, worker) }
+    for (ticket, pr) in move prs.into_entries() { archive.prs.insert(ticket, pr) }
+    for (ticket, list) in move events.into_entries() { archive.events.insert(ticket, list) }
+    for (ticket, list) in move outbox.into_entries() { archive.outbox.insert(ticket, list) }
+    archive.follow_ups.append_move(follow_ups)
+    archive.questions.append_move(questions)
+    archive.decisions.append_move(decisions)
+    archive.findings.append_move(findings)
+    archive.reviews.append_move(reviews)
+    write_json(archive_file(runs_dir, named.id), archive)?
+}
+
+/// Whatever a run id holds, its file stays in the runs folder.
+priv fn archive_file(runs_dir: str, run_id: str) -> str {
+    let name: str = ""
+    for (at, char) in run_id.char_indices() {
+        let byte = run_id.byte(at)
+        let is_safe = std.text.is_ascii_alnum(byte) || byte == 95u8 || byte == 46u8 || byte == 45u8
+        if is_safe { name.push_char(char) } else { name.push("_") }
+    }
+    "$runs_dir/$name.json"
+}
+
+priv fn read_archive(runs_dir: str, run_id: str) -> Option<Archive> needs { std.sys.Fs } fails { Refusal } {
+    read_json<Archive>(archive_file(runs_dir, run_id), "an archived run")?
+}
+
+pub fn archived_run(runs_dir: str, run_id: str) -> Archive needs { std.sys.Fs } fails { Refusal } {
+    match read_archive(runs_dir, run_id)? { .Some(archive) => archive, .None => { fail not_found("no such run") } }
+}
+
+@derive(std.Json, std.Eq)
+@std.Json(rename_all: "camelCase")
+pub struct RunListing {
+    pub id: str,
+    pub title: str,
+    pub started_at: str,
+    pub live: bool,
+}
+
+priv fn listing_of(run: Run, live: bool) -> RunListing {
+    RunListing { id: run.id.clone(), title: run.title.clone(), started_at: run.started_at.clone(), live }
+}
+
+@derive(std.Json)
+priv struct ArchiveHeader { run: Run }
+
+/// The live run first, then archived runs, newest first. A file that cannot be read is left out.
+pub fn list_runs(live: Option<Run>, runs_dir: str) -> Vec<RunListing> needs { std.sys.Fs } {
+    let archived: Vec<RunListing> = []
+    for entry in std.sys.Fs.list(runs_dir) ?? [] {
+        if !entry.name.ends_with(".json") { continue }
+        let text = read_file("$runs_dir/${entry.name}") ?? ""
+        let header: ArchiveHeader = std.json.decode(text) ?? ArchiveHeader { run: Run {} }
+        let is_live = match live { .Some(run) => run.id == header.run.id, .None => false }
+        if !header.run.id.is_empty() && !is_live { archived.push(listing_of(header.run, false)) }
+    }
+    archived.sort_by { a, b => b.started_at.cmp(a.started_at) }
+    let all: Vec<RunListing> = []
+    if live is .Some(run) { all.push(listing_of(run, true)) }
+    all.append_move(archived)
+    all
+}

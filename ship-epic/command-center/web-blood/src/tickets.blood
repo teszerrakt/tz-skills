@@ -1,0 +1,276 @@
+// Where each ticket is, worked out from its worker, its PR and its findings.
+namespace page
+
+/// What a state means for the user: fine, moving, needs you, waiting on something else, or broken.
+@derive(Copy, std.Json, std.Eq)
+@std.Json(rename_all: "lowercase")
+pub enum Tone { None, Ok, Run, You, Wait, Bad }
+
+@derive(std.Eq)
+pub struct Status {
+    pub word: str
+    pub tone: Tone
+    /// What to draw instead of the tone's own mark, where the word means something narrower.
+    pub mark: Option<Shape> = .None
+}
+
+pub fn status(word: str, tone: Tone) -> Status { Status { word: word.clone(), tone } }
+
+priv fn marked(word: str, tone: Tone, mark: Shape) -> Status { Status { word: word.clone(), tone, mark: .Some(mark) } }
+
+/// Where a ticket is: what its worker last said, unless GitHub says it merged.
+@derive(Copy, std.Eq)
+pub enum Phase { Queued, Working, Stopped(StopReason), Merged }
+
+/// A review run after the worker finished, the orchestrator's own.
+@derive(std.Eq)
+pub struct LateReview { pub by: str, pub running: bool, pub verdict: str, pub open: u64, pub tone: Tone }
+
+@derive(std.Eq)
+pub struct Ticket {
+    pub id: str
+    pub title: str
+    /// 0 for a ticket the run did not plan.
+    pub group: i64
+    pub after: str
+    pub url: str
+    pub worker: Option<Worker>
+    pub pr: Option<PullRequest>
+    pub phase: Phase
+    pub status: Status
+    /// The step it is on, 0 before the first.
+    pub step: u64
+    pub steps: u64
+    pub review: Option<LateReview>
+    /// What stands between its open PR and the merge.
+    pub merge: Option<Status> = .None
+}
+
+priv const DEFAULT_STEPS: u64 = 12
+
+pub fn Ticket.is_merged(t: Ticket) -> bool { t.phase is .Merged }
+
+pub fn Ticket.is_over(t: Ticket) -> bool { t.phase is .Merged | .Stopped(.Done) }
+
+pub fn Ticket.has_open_pr(t: Ticket) -> bool {
+    match t.pr { .Some(pr) => pr.state is .Open, .None => false }
+}
+
+/// Its title, or its id when it has none.
+pub fn Ticket.name(t: Ticket) -> str { if t.title.is_empty() { t.id.clone() } else { t.title.clone() } }
+
+/// The parts that are not empty, on one line.
+pub fn joined(parts: Vec<str>) -> str {
+    let kept = [part.clone() for part in parts if !part.is_empty()]
+    std.text.join(kept, " · ")
+}
+
+/// Such as "1 thread" or "2 threads".
+pub fn count(n: u64, noun: str) -> str { "$n $noun${if n == 1 { "" } else { "s" }}" }
+
+/// Whether a finding still waits for someone, as its reviewer last left it.
+pub fn Finding.is_unsettled(f: Finding) -> bool { f.outcome is .Open | .Held }
+
+priv fn phase_of(s: State, id: str) -> Phase {
+    if s.prs.get_view(id) is .Some(pr) && pr.state is .Merged { return .Merged }
+    let .Some(worker) = s.workers.get_view(id) else { return .Queued }
+    match worker.stopped { .Some(.Merged) => .Merged, .Some(reason) => .Stopped(reason), .None => .Working }
+}
+
+priv fn phase_status(phase: Phase) -> Status {
+    match phase {
+        .Queued => status("not started", .Wait),
+        .Working => status("working", .Run),
+        .Merged => status("merged", .Ok),
+        .Stopped(reason) => match reason {
+            .Question => status("waiting for you", .You),
+            .WaitingSlot => status("waiting for a free slot", .Wait),
+            .UsageLimit => status("ran out of usage", .Bad),
+            .BlockedByTicket => status("waiting for a ticket", .Wait),
+            .GateFailed => status("a check failed", .Bad),
+            .Review => status("waiting on the review bot", .Wait),
+            .HeldDraft => marked("draft, held for its turn", .Wait, .Pencil),
+            .Done => status("finished", .Ok),
+            .Merged => status("merged", .Ok),
+        },
+    }
+}
+
+/// Where a stopped worker's question is now: with the user, or with the role it was passed on to.
+priv fn ticket_status(s: State, id: str, phase: Phase) -> Status {
+    let asks_user = s.questions.any { q => q.ticket == id && q.is_for_user() }
+    if asks_user || !(phase is .Stopped(.Question)) { return phase_status(phase) }
+    for q in s.questions {
+        if q.ticket == id && q.is_with_others() && q.passed is .Some(passed) { return status("waiting for the ${passed.to}", .Wait) }
+    }
+    phase_status(phase)
+}
+
+priv fn holds_any(text: str, words: [str]) -> bool {
+    let low = text.lower()
+    for word in words { if low.contains(word) { return true } }
+    false
+}
+
+/// After the first finish: the worker may be resumed to fix what the review found, and finish again.
+priv fn late_review(s: State, id: str) -> Option<LateReview> {
+    let .Some(events) = s.events.get_view(id) else { return .None }
+    let .Some(first) = events.find_index { event => event.kind == "done" } else { return .None }
+    let done_at = events[first].at.clone()
+    let last: Option<u64> = .None
+    for i in 0..s.reviews.len() {
+        if s.reviews[i].ticket == id && s.reviews[i].at > done_at { last = .Some(i) }
+    }
+    let .Some(at) = last else { return .None }
+    let by = s.reviews[at].by.clone()
+    let verdict = s.reviews[at].verdict.clone()
+    let open = s.findings.count { f => f.ticket == id && f.by == by && f.is_unsettled() }
+    let running = verdict.lower().starts_with("running")
+    let tone: Tone = if running { .Run } else if open > 0 { .You } else if holds_any(verdict, ["block", "fail"]) { .Bad } else { .Ok }
+    .Some(LateReview { by: if by.is_empty() { "review" } else { by }, running, verdict, open, tone })
+}
+
+/// What comes before the PR's checks: the PR ahead of it, its draft state, its own worker.
+priv fn blocked_before_checks(t: Ticket, pr: PullRequest, ahead: Option<(str, Phase, u64)>) -> Option<Status> {
+    if ahead is .Some(before) && !(before.1 is .Merged) {
+        return .Some(status("merge ${if before.2 == 0 { before.0.clone() } else { "#${before.2}" }} first", .Wait))
+    }
+    if pr.draft { return .Some(marked("still a draft", .Run, .Pencil)) }
+    if t.phase is .Queued | .Stopped(.Done) | .Stopped(.Review) { .None } else { .Some(status("worker is still on it", .Run)) }
+}
+
+/// What the PR's own checks say, or nothing when they are all fine.
+priv fn blocked_by_checks(s: State, t: Ticket, pr: PullRequest) -> Option<Status> {
+    let .Some(checks) = pr.checks else { return .Some(status("could not read its checks", .Wait)) }
+    if checks.conflict is .Some(true) {
+        let target = match s.run { .Some(run) => run.target.clone(), .None => "" }
+        return .Some(status("conflicts with ${if target.is_empty() { "its base" } else { target }}", .Bad))
+    }
+    if checks.ci is .Failing { return .Some(status("CI is failing", .Bad)) }
+    if checks.ci is .Running { return .Some(status("CI is running", .Run)) }
+    if t.review is .Some(review) && review.running { return .Some(status("being reviewed", .Run)) }
+    if checks.threads > 0 { .Some(marked("${count(checks.threads, "review thread")} open", .You, .Alert)) } else { .None }
+}
+
+priv fn merge_status(s: State, t: Ticket, pr: PullRequest, ahead: Option<(str, Phase, u64)>) -> Status {
+    if blocked_before_checks(t, pr, ahead) is .Some(blocked) { return blocked.clone() }
+    if blocked_by_checks(s, t, pr) is .Some(blocked) { return blocked.clone() }
+    let left = s.findings.count { f => f.ticket == t.id && f.is_unsettled() }
+    if left > 0 { return marked("$left open, needs you", .You, .Alert) }
+    let bot: ReviewBot = match pr.checks { .Some(checks) => checks.bot, .None => .Waiting }
+    // A clean fallback review stands in for a rate-limited bot.
+    let has_backup = match t.review { .Some(review) => holds_any(review.by, ["fallback", "orchestrator"]), .None => false }
+    match bot {
+        .Reviewed => status("ready to merge", .Ok),
+        .Skipped => status("ready, CodeRabbit skipped it", .Ok),
+        _ if has_backup => status("ready · backup-reviewed", .Ok),
+        .Waiting => status("waiting on CodeRabbit", .Wait),
+        .Limited => status("waiting on CodeRabbit, rate limited", .Wait),
+        .None => status("ready, no review bot", .Ok),
+    }
+}
+
+/// Such as 9 and 12 of "9/12".
+priv fn step_of(step: str) -> (u64, u64) {
+    let parts = step.split("/")
+    let at = match parts.get_view(0) { .Some(part) => std.num.parse_u64(part) ?? 0, .None => 0 }
+    let of = match parts.get_view(1) { .Some(part) => std.num.parse_u64(part) ?? 0, .None => 0 }
+    (at, if of == 0 { DEFAULT_STEPS } else { of })
+}
+
+priv fn from_plan(s: State, plan: RunTicket) -> Ticket {
+    let phase = phase_of(s, plan.ticket)
+    let worker = s.workers.get_cloned(plan.ticket)
+    let steps = step_of(match worker { .Some(w) => w.step.clone(), .None => "" })
+    Ticket {
+        id: plan.ticket.clone(), title: plan.title.clone(), group: plan.group, after: plan.after.clone(), url: plan.url.clone()
+        worker, phase, pr: s.prs.get_cloned(plan.ticket)
+        status: ticket_status(s, plan.ticket, phase), step: steps.0, steps: steps.1
+        review: if phase is .Stopped(.Done) { late_review(s, plan.ticket) } else { .None }
+    }
+}
+
+/// Every planned ticket in the run's order, then the ones a worker reported without a plan.
+pub fn tickets(s: State) -> Vec<Ticket> {
+    let all: Vec<Ticket> = []
+    if s.run is .Some(run) {
+        for plan in run.tickets { all.push(from_plan(s, plan)) }
+    }
+    let planned = all.len()
+    for id in s.workers.keys_view() {
+        let is_planned = all.view_of()[0..planned].any { ticket => ticket.id == id }
+        if !is_planned { all.push(from_plan(s, RunTicket { ticket: id.clone() })) }
+    }
+    for i in 0..all.len() {
+        if !all[i].has_open_pr() { continue }
+        let ahead: Option<(str, Phase, u64)> = .None
+        if all.find_index({ t => t.id == all[i].after }) is .Some(at) {
+            ahead = .Some((all[at].id.clone(), all[at].phase, match all[at].pr { .Some(pr) => pr.number, .None => 0 }))
+        }
+        let merge = match all[i].pr { .Some(pr) => merge_status(s, all[i], pr, ahead), .None => status("", .Wait) }
+        // A finished ticket reads its PR's merge state, so the tickets and the merge order never disagree.
+        if all[i].phase is .Stopped(.Done) | .Stopped(.Review) { all[i].status = merge.clone() }
+        all[i].merge = .Some(merge)
+    }
+    all
+}
+
+/// The tickets the run counts: its planned ones, or all of them when no run is set.
+pub fn counted(s: State, all: Vec<Ticket>) -> Vec<Ticket> { [t.clone() for t in all if s.run is .None || t.group > 0] }
+
+/// Each kind of place a ticket has in the merge order.
+pub struct MergeOrder { pub merged: Vec<Ticket>, pub next: Vec<Ticket>, pub without_pr: Vec<Ticket> }
+
+priv const MAX_CHAIN: u64 = 20
+
+/// How many tickets merge before this one. Two that name each other would never end, so it stops counting.
+priv fn depth(t: Ticket, all: Vec<Ticket>) -> u64 {
+    let after = t.after.clone()
+    for steps in 0..MAX_CHAIN {
+        let .Some(at) = all.find_index { other => other.id == after } else { return steps }
+        after = all[at].after.clone()
+    }
+    MAX_CHAIN
+}
+
+/// Merged PRs as they landed, then the open ones so that no PR comes before the one it waits for.
+pub fn merge_order(all: Vec<Ticket>) -> MergeOrder {
+    let merged = [t.clone() for t in all if t.is_merged()]
+    merged.sort_by_key { t => match t.pr { .Some(pr) => pr.merged_at.clone(), .None => "" } }
+    let next = [(depth(t, all), t.clone()) for t in all if !t.is_merged() && t.has_open_pr()]
+    next.sort_by { a, b =>
+        if a.0 != b.0 { a.0.cmp(b.0) } else if a.1.group != b.1.group { a.1.group.cmp(b.1.group) } else { a.1.id.cmp(b.1.id) }
+    }
+    MergeOrder {
+        merged
+        next: [entry.1.clone() for entry in next]
+        without_pr: [t.clone() for t in all if !t.is_merged() && !t.has_open_pr()]
+    }
+}
+
+/// A ticket's colour, or none before it starts.
+pub fn Ticket.tone(t: Ticket) -> Tone { if t.phase is .Queued { .None } else { t.status.tone } }
+
+/// The colour of each step's segment: a tone, or none for a step not reached yet.
+pub fn Ticket.step_tones(t: Ticket) -> Vec<Tone> {
+    let tones: Vec<Tone> = []
+    for step in 1..=t.steps {
+        let tone: Tone = if t.is_over() {
+            // The last step is not done while its PR still waits on CI, the bot or a thread.
+            let is_last = step == t.steps && !t.is_merged()
+            match t.merge { .Some(merge) if is_last => merge.tone, _ => .Ok }
+        } else if step == t.step { t.status.tone } else if step < t.step { .Ok } else { .None }
+        tones.push(tone)
+    }
+    tones
+}
+
+/// Such as "step 9 of 12 · spec review: BLOCK · 2 open".
+pub fn Ticket.step_text(t: Ticket) -> str {
+    let review = match t.review {
+        .Some(r) if r.running => "${r.by} running",
+        .Some(r) => joined(["${r.by}: ${r.verdict}", if r.open > 0 { "${r.open} open" } else { "" }]),
+        .None => "",
+    }
+    joined([if t.step > 0 { "step ${t.step} of ${t.steps}" } else { "" }, review])
+}

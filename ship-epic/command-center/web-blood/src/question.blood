@@ -1,0 +1,199 @@
+// One question, open or in a line of its own.
+namespace page
+
+/// How long it has waited for the user, or who it waits for now.
+priv fn waiting(a: App, q: Question) -> html.Html {
+    match q.passed {
+        .Some(passed) => html"<span>with the ${passed.to} since ${a.clock.time(passed.at)}</span>",
+        .None => html"<span title='asked at ${a.clock.time(q.asked_at)}'>waiting ${a.clock.ago(q.asked_at)}</span>",
+    }
+}
+
+/// One line of a question that waits its turn.
+priv fn closed_question(a: App, q: Question) -> html.Html {
+    html"""
+        <button type='button' class='press sheet rows inbox-closed' data-key='closed-${q.id}' data-do='question' data-id='${q.id}'>
+            <span class='inbox-closed-text'>
+                <span class='inbox-closed-question'>${whole_ids(q.question)}</span>
+                <span class='facts small'>${asker(q.ticket)}${waiting(a, q)}</span>
+            </span>
+            <span class='inbox-closed-mark'>${icon(.Down)}</span>
+        </button>
+        """
+}
+
+/// The question, why it is open, and since when.
+priv fn asked(a: App, q: Question, all: Vec<Ticket>) -> html.Html {
+    let title = match all.find_index({ t => t.id == q.ticket }) { .Some(at) => all[at].title.clone(), .None => "" }
+    let reason = if q.why.is_empty() && !q.because.is_empty() { "Asked because: ${q.because}" } else { q.why.clone() }
+    let badge = if q.passed is .None { "badge-you" } else { "badge-plain" }
+    html"""
+        <div class='inbox-asked'>
+            <div class='facts small'>
+                <span class='badge $badge'>${mark(if q.passed is .None { .Ask } else { .Pause })}${waiting(a, q)}</span>
+                ${asker(q.ticket)}
+                <span>$title</span>
+            </div>
+            <div>
+                <h2 class='inbox-question' id='ask-${q.id}' tabindex='-1'>${whole_ids(q.question)}</h2>
+                ${if reason.is_empty() { html"" } else { html"<div class='inbox-why'>${words(reason)}</div>" }}
+            </div>
+        </div>
+        """
+}
+
+priv fn source(s: Source) -> html.Html {
+    let is_link = s.from.starts_with("http:") || s.from.starts_with("https:")
+    let from = if is_link {
+        out_link(s.from, .Link, if s.from.contains("figma.com/") { "Figma" } else { "Open" })
+    } else {
+        html"<span class='mono'>${s.from}</span>"
+    }
+    let note = if s.note.is_empty() { html"" } else { html"<div class='small source-note'>${words(s.note)}</div>" }
+    html"<figure class='tile ${if s.wide { "sources-wide" } else { "" }}'><figcaption class='source-head'><b>${s.title}</b>$from</figcaption>$note<div class='flush'>${exhibit(s.exhibit, s.title)}</div></figure>"
+}
+
+/// Everything the question turns on: each source that disagrees, then the rest of its context.
+priv fn sources(q: Question) -> html.Html {
+    let context = [exhibit(item, q.question) for item in q.context]
+    if q.sources.is_empty() { return html"$context" }
+    html"""
+        <div class='sources'>
+            <h3 class='label'>${if q.disagree { "What disagrees" } else { "What we have" }}</h3>
+            <div class='sources-grid'>${[source(item) for item in q.sources]}</div>
+        </div>
+        $context
+        """
+}
+
+/// Why the asker would pick what it recommends, in a line over the options.
+priv fn recommendation(q: Question) -> html.Html {
+    if q.why_pick().is_empty() { return html"" }
+    let named = if q.recommended >= 0 { letter(q.recommended.to_u64()) } else { "" }
+    html"<div class='inbox-recommendation'><span class='inbox-spark'>${mark(.Spark, 20)}</span><span><b class='ink-text'>$named is recommended</b>, because ${words(q.because)}</span></div>"
+}
+
+priv fn pick_button(a: App, q: Question, index: u64) -> html.Html {
+    let look = if q.recommends(index) { "btn-main" } else { "btn" }
+    button(look, "answer", q.id, "Pick ${letter(index)}", value: q.options[index].label.clone(), off: a.past is .Some(_))
+}
+
+/// The answers one under the other, each a button of its own.
+priv fn option_list(a: App, q: Question) -> html.Html {
+    let rows = [option_row(a, q, i) for i in 0..q.options.len()]
+    html"<div class='options'>$rows</div>"
+}
+
+priv fn option_row(a: App, q: Question, index: u64) -> html.Html {
+    let choice = q.options[index]
+    let is_picked = q.recommends(index)
+    let detail = if choice.detail.is_empty() { html"" } else { html"<div class='option-detail'>${words(choice.detail)}</div>" }
+    html"<button type='button' class='press option ${if is_picked { "options-picked" } else { "" }}' data-do='answer' data-id='${q.id}' data-value='${choice.label}' ${html.flag("disabled", a.past is .Some(_))}>${option_letter(index, is_picked)}<span class='row-text'><div>${choice.label}</div>${if is_picked { recommended("") } else { html"" }}$detail</span></button>"
+}
+
+/// Side by side, each with what it would look like.
+priv fn boxes(a: App, q: Question) -> html.Html {
+    html"<div class='boxes'>${[box(a, q, i) for i in 0..q.options.len()]}</div>"
+}
+
+priv fn box(a: App, q: Question, index: u64) -> html.Html {
+    let choice = q.options[index]
+    let is_picked = q.recommends(index)
+    html"""
+        <div class='tile box ${if is_picked { "options-picked" } else { "" }}'>
+            <span class='box-letter'>${option_letter(index, is_picked)}</span>
+            <div class='box-name'>${choice.label}${if is_picked { recommended(q.why_pick()) } else { html"" }}</div>
+            <div class='box-text'>${words(choice.detail)}</div>
+            <div class='flush box-shown'>${exhibit(choice.exhibit, choice.label)}</div>
+            <div class='box-pick'>${pick_button(a, q, index)}</div>
+        </div>
+        """
+}
+
+/// How long a fact may be to stay on one line.
+priv const BRIEF: u64 = 12
+
+/// Choices that are prose: a row each, or a block each where the columns do not fit.
+priv fn tradeoffs(a: App, q: Question) -> html.Html {
+    let columns = q.options[0].facts.keys()
+    let heads = [html"<th class='tradeoffs-says tradeoffs-head-cell'>$column</th>" for column in columns]
+    html"""
+        <div class='tradeoffs-frame'>
+            <table class='tradeoffs-table'>
+                <thead class='tradeoffs-head'>
+                    <tr>
+                        <th class='tradeoffs-says tradeoffs-head-cell'>Option</th>
+                        $heads
+                        <th class='tradeoffs-says tradeoffs-head-cell'>What you get</th>
+                        <th class='tradeoffs-says tradeoffs-head-cell'></th>
+                    </tr>
+                </thead>
+                <tbody class='tradeoffs-body'>${[tradeoff(a, q, i, columns) for i in 0..q.options.len()]}</tbody>
+            </table>
+        </div>
+        """
+}
+
+priv fn tradeoff(a: App, q: Question, index: u64, columns: Vec<str>) -> html.Html {
+    let choice = q.options[index]
+    let is_picked = q.recommends(index)
+    let facts = [fact(column, choice.facts.get(column) ?? "") for column in columns]
+    html"""
+        <tr class='tradeoffs-row ${if is_picked { "tradeoffs-advised" } else { "" }}'>
+            <td class='tradeoffs-says tradeoffs-name'>
+                <div class='tradeoffs-named'>${option_letter(index, is_picked)}<div>${choice.label}${if is_picked { recommended("") } else { html"" }}</div></div>
+            </td>
+            $facts
+            <td class='tradeoffs-says'>${words(choice.detail)}</td>
+            <td class='tradeoffs-says tradeoffs-pick'>${pick_button(a, q, index)}</td>
+        </tr>
+        """
+}
+
+priv fn fact(column: str, text: str) -> html.Html {
+    let length = 0u64
+    for _ in text.chars() { length += 1 }
+    let brief = if length <= BRIEF { "tradeoffs-brief" } else { "" }
+    html"<td class='tradeoffs-says tradeoffs-value $brief' data-column='$column'>${words(text)}</td>"
+}
+
+/// The answers to pick from, drawn the way the card gives them.
+priv fn answers(a: App, q: Question) -> html.Html {
+    if q.options.any({ choice => choice.exhibit.is_shown() }) { return boxes(a, q) }
+    if !q.options.is_empty() && !q.options[0].facts.is_empty() { return tradeoffs(a, q) }
+    option_list(a, q)
+}
+
+/// Leaves the question to the role that owns its answer.
+priv fn pass_on(q: Question) -> html.Html {
+    if q.owner.is_empty() || q.passed is .Some(_) { return html"" }
+    let look = if q.recommends(q.options.len()) { "btn-main answer-pass-button" } else { "btn answer-pass-button" }
+    html"<div class='answer-pass'>${button(look, "pass", q.id, "${letter(q.options.len())} · Ask stakeholder")}<span class='answer-pass-text small'>Leaves it open until the ${q.owner} answers. The other tickets go on.</span></div>"
+}
+
+/// Where the user types an answer of their own.
+priv fn own_answer(a: App, q: Question) -> html.Html {
+    let words = draft_box(a, q.id, "Your own answer or a note", "Your own answer, or a note", "answer")
+    html"<div class='answer-typed'>$words${button("btn-ink", "answer", q.id, "Send", off: a.draft(q.id).trim().is_empty())}</div>"
+}
+
+/// One question: a click on an option answers it, or the user types an answer of their own.
+priv fn open_question(a: App, q: Question, all: Vec<Ticket>) -> html.Html {
+    let is_live = a.past is .None
+    html"""
+        <article class='sheet card ${if q.passed is .None { "card-for-you" } else { "" }} arriving' id='${q.id}'>
+            ${asked(a, q, all)}
+            ${sources(q)}
+            ${if q.example.is_empty() { html"" } else { html"<pre class='inbox-example'>\n${q.example}</pre>" }}
+            <div class='inbox-answers'>${recommendation(q)}${answers(a, q)}</div>
+            ${if is_live { pass_on(q) } else { html"" }}
+            ${if is_live { own_answer(a, q) } else { html"" }}
+            <div class='small'>${whole_ids(what_waits(q.ticket, all))}</div>
+        </article>
+        """
+}
+
+/// Only one question is open at a time, so what waits behind it stays in sight.
+fn question_card(a: App, s: State, q: Question, all: Vec<Ticket>) -> html.Html {
+    if a.open_question(s) == q.id { open_question(a, q, all) } else { closed_question(a, q) }
+}

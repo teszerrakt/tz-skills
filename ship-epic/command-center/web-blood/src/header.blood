@@ -1,0 +1,147 @@
+// Over the page: which run, what to look at, and how the page behaves.
+namespace page
+
+/// Where the server files items that named no run.
+priv const UNNAMED_RUN: str = "earlier"
+
+priv fn RunListing.name(run: RunListing) -> str { if run.id == UNNAMED_RUN { "Earlier" } else { run.id.clone() } }
+
+priv fn live_mark() -> html.Html { status_text(Status { word: "live", tone: .Ok, mark: .Some(.Pulse) }) }
+
+/// The run on screen, or the newest when none is live.
+priv fn current_run(a: App) -> Option<u64> {
+    let at = match a.past { .Some(past) => a.runs.find_index { run => run.id == past.id }, .None => a.runs.find_index { run => run.live } }
+    if at is .None && !a.runs.is_empty() { .Some(0) } else { at }
+}
+
+priv fn run_item(a: App, run: RunListing, is_current: bool) -> html.Html {
+    let title = if !run.title.is_empty() { run.title.clone() } else if run.id == UNNAMED_RUN { "items that named no run" } else { "no title recorded" }
+    let when = if run.live { live_mark() } else { html"<span class='status status-wait'>${if run.started_at.is_empty() { "" } else { a.clock.day(run.started_at) }}</span>" }
+    let look = if run.title.is_empty() { "header-run-item-title header-run-item-untitled" } else { "header-run-item-title" }
+    html"<div class='header-run-item' role='option' tabindex='-1' aria-selected='$is_current' data-do='show-run' data-id='${run.id}'><div class='header-run-item-top'>${run.name()}<span class='grow'></span>$when${if is_current { icon(.Tick) } else { html"" }}</div><div class='$look'>$title</div></div>"
+}
+
+/// Picks which run the page shows: the live one, or a past one to read.
+priv fn run_menu(a: App) -> html.Html {
+    let .Some(at) = current_run(a) else { return html"" }
+    let run = a.runs[at]
+    let is_open = a.menu is .Some(.Runs)
+    let list = if is_open {
+        html"<div class='header-popup header-runs' id='run-list' role='listbox' aria-label='Which run to show' popover='manual' data-menu='run-button' data-align='start'><div class='header-run-list-head'>${a.runs.len()} runs</div>${[run_item(a, a.runs[i], i == at) for i in 0..a.runs.len()]}</div>"
+    } else {
+        html""
+    }
+    // Beside the open tickets a phone has no room for the title, which stands under it there.
+    let title = if a.is_run_only() { html"" } else { html"<span class='header-run-name-title'>${run.title}</span>" }
+    html"""
+        <button type='button' class='press header-menu-button header-run-button' id='run-button' role='combobox' aria-haspopup='listbox' aria-expanded='$is_open' aria-controls='run-list' aria-label='Which run to show' data-do='runs'>
+            <span class='header-run-name'><span class='header-run-name-top'><span class='header-run-id'>${run.name()}</span>${if run.live { live_mark() } else { html"" }}</span> $title</span>
+            ${icon(.Down)}
+        </button>
+        $list
+        """
+}
+
+priv fn theme_button(s: State, theme: str, name: str, shape: Shape) -> html.Html {
+    let is_picked = s.theme == theme
+    html"<button type='button' role='radio' class='press header-theme' data-do='theme' data-id='$theme' aria-checked='$is_picked' tabindex='${if is_picked { "0" } else { "-1" }}'>${pick_icon(shape, 20)}$name</button>"
+}
+
+/// The look of the page, the pop-ups, and the Claude profiles sessions are read from.
+priv fn settings(a: App, s: State) -> html.Html {
+    let is_open = a.menu is .Some(.Settings)
+    let box = if is_open { settings_box(a, s) } else { html"" }
+    html"""
+        <button type='button' class='press header-menu-button' id='settings-button' aria-haspopup='dialog' aria-expanded='$is_open' aria-controls='settings-box' aria-label='Settings' data-do='settings'>
+            ${icon(.Gear, 20)}
+            <span class='header-wide-only'>${if s.toasts { "Settings" } else { "Settings · pop-ups off" }}</span>
+        </button>
+        $box
+        """
+}
+
+priv fn settings_box(a: App, s: State) -> html.Html {
+    html"""
+        <div class='header-popup header-settings-box' id='settings-box' role='dialog' tabindex='-1' aria-label='Settings' popover='manual' data-menu='settings-button' data-align='end'>
+            <div class='header-setting'>
+                <div class='header-setting-name'>Appearance</div>
+                <div class='header-themes' role='radiogroup' aria-label='Appearance'>
+                    ${theme_button(s, "system", "System", .Monitor)}
+                    ${theme_button(s, "light", "Light", .Sun)}
+                    ${theme_button(s, "dark", "Dark", .Moon)}
+                </div>
+            </div>
+            <label class='popups'>
+                <span class='popups-text'>
+                    <div class='header-setting-name'>Pop-ups</div>
+                    <div class='small'>${if s.toasts { "Questions also pop up at the corner of the screen." } else { "Questions wait on this page only." }}</div>
+                </span>
+                <button type='button' role='switch' class='popups-track' aria-checked='${s.toasts}' data-do='popups'><span class='popups-thumb'></span></button>
+            </label>
+            <div class='header-setting'>
+                <div>
+                    <div class='header-setting-name'>Claude profiles</div>
+                    <div class='small'>The config folders to read sessions from, one per line. Empty reads only the profile this page's server started under.</div>
+                </div>
+                <textarea class='text-box header-profiles-text' rows='3' spellcheck='false' data-draft='$PROFILES_DRAFT' aria-label='Profile folders, one per line' placeholder='~/.claude&#10;~/.claude-work'>\n${a.draft(PROFILES_DRAFT)}</textarea>
+                ${button("btn", "profiles", "", "Save profiles")}
+            </div>
+        </div>
+        """
+}
+
+@derive(Copy)
+struct TabMore { count: u64 = 0, for_you: bool = false }
+
+priv fn tab_button(a: App, tab: Tab, shape: Shape, name: str, more: TabMore = TabMore {}) -> html.Html {
+    // A story covers every tab, so none is picked then, and the keyboard still enters at the one under it.
+    let is_under = a.tab() == tab
+    let is_picked = is_under && a.open_ticket.is_empty()
+    let badge = if more.count == 0 { html"" } else { html"<span class='tab-count ${if more.for_you { "tab-count-for-you" } else { "" }}'>${more.count}</span>" }
+    html"<button type='button' role='tab' class='press tab-button' id='tab-${word(tab)}' data-key='tab-${word(tab)}' data-do='tab' data-id='${word(tab)}' aria-selected='$is_picked' tabindex='${if is_under { "0" } else { "-1" }}' ${html.attr_if("aria-controls", "panel", is_picked)}>${pick_icon(shape, 18)}$name$badge</button>"
+}
+
+/// The tabs with how much each holds: along the top, or along the bottom edge on a phone.
+priv fn tabs(a: App, s: State, all: Vec<Ticket>) -> html.Html {
+    let waiting = s.waiting() + (if a.past is .None { s.to_rule().len() } else { 0 })
+    let prs = all.count { t => t.pr is .Some(_) }
+    // A wide window needs no tab for the run, and one hidden by CSS would still take the arrow keys.
+    let run = if a.stacked { tab_button(a, .Run, .Ticket, "Tickets") } else { html"" }
+    html"""
+        <div class='tab-list' role='tablist' aria-label='What to look at'>
+            <span class='tab-slider' role='presentation' data-side='${word(a.side)}'></span>
+            ${tab_button(a, .Inbox, .Inbox, "Needs you", count: waiting, for_you: true)}
+            $run
+            ${tab_button(a, .Decisions, .List, "Decisions", count: s.decisions.len())}
+            ${tab_button(a, .Findings, .Alert, "Findings", count: s.findings.count { f => f.is_unsettled() })}
+            ${tab_button(a, .Merge, .Pr, "Merge order", count: prs)}
+        </div>
+        """
+}
+
+priv fn connection(a: App) -> html.Html {
+    let state = match a.connection {
+        .Connecting => Status { word: "connecting", tone: .Wait, mark: .Some(.Clock) },
+        .Connected => status("connected", .Ok),
+        .Lost => status("not connected", .Bad),
+    }
+    let look = if a.connection is .Connected { "header-connected" } else { "" }
+    html"<span class='header-connection $look' title='${state.word}'>${status_text(state)}</span>"
+}
+
+fn header(a: App, s: Option<State>, all: Vec<Ticket>) -> html.Html {
+    let is_afk = match s { .Some(shown) => (match shown.run { .Some(run) => run.afk, .None => false }), .None => false }
+    let afk = if is_afk { html"<span class='badge badge-plain' title='Unattended run: the orchestrator decides what can be undone'>AFK</span>" } else { html"" }
+    // A past run changes no more, so what steers the live one steps aside.
+    let steer = match a.live { .Some(live) if a.past is .None => settings(a, live), _ => html"" }
+    html"""
+        <header class='header'>
+            <div class='header-start'>
+                <span class='header-brand'>${boat(26)}SHIP</span>
+                ${run_menu(a)}
+            </div>
+            ${match s { .Some(shown) => tabs(a, shown, all), .None => html"" }}
+            <div class='header-end'>$afk${connection(a)}$steer</div>
+        </header>
+        """
+}

@@ -1,0 +1,109 @@
+namespace ship_ui
+
+priv fn refused(card: str) -> str {
+    try { card_question(std.json.decode(card)?)?; "accepted" } catch {
+        Refusal { message, .. } => message,
+        std.json.Bad { .. } => "not JSON",
+    }
+}
+
+/// The whole card with one part written another way.
+priv fn with_part(was: str, now: str) -> str {
+    let card = whole_card()
+    assert card.contains(was)
+    card.replace(was, now)
+}
+
+test "the example sessions are given is a card" {
+    provide { std.sys.Host } {
+        let told = std.sys.Fs.read_text("../../references/question-card.md")?
+        let example = told.split("```json")[1].split("```")[0].clone()
+        let card: str = ""
+        for line in example.lines() {
+            card.push(line.strip_prefix(">") ?? line.clone())
+            card.push("\n")
+        }
+        std.test.assert_eq("example", refused(card), "accepted")
+    }
+}
+
+test "a whole card becomes the question with plain labels" {
+    provide { std.sys.Host } {
+        let question = card_question(std.json.decode(whole_card())?)?
+        std.test.assert_eq("question", question.question, "What does the total show?")
+        std.test.assert_eq("label", question.options[0].label, "Count the visible rows")
+        std.test.assert_eq("html", question.options[0].exhibit.html ?? "", "<b>65</b>")
+        std.test.assert_eq("owner", question.owner, "designer")
+        assert question.recommended == 0 && question.sources.len() == 2
+    }
+}
+
+test "each missing part is named" {
+    provide { std.sys.Host } {
+        let why = r#""why": "Closes TK-12. A frame and the ticket disagree.""#
+        let quoted = r#""quote": "The total is hidden.""#
+        let option = r#"{"title": "Hide it", "html": "<i>none</i>", "says": "As the ticket says."}"#
+        let ticket = "            {\"title\": \"Ticket\", \"from\": \"TK-12\", $quoted}"
+        let cases: Vec<(str, str)> = [
+            (with_part(why, r#""why": """#), "why is empty"),
+            (with_part(why, r#""why": null"#), "card: "),
+            (with_part(".png\"},\n$ticket", ".png\"}"), "every one of them"),
+            (with_part(quoted, r#""note": "x""#), "shows nothing"),
+            (with_part(quoted, r#""html": "x""#), "show the thing itself"),
+            (with_part(option, r#"{"title": "b", "says": "c"}"#), "all of them do"),
+            (with_part(r#""owner": "designer""#, r#""owner": "someone else""#), "names a role"),
+            (with_part(r#""option": "A""#, r#""option": "D""#), "no option's letter"),
+        ].to_vec()
+        for (card, reason) in cases {
+            let message = refused(card)
+            if !message.contains(reason) { std.test.fail_msg("wanted $reason, got $message") }
+        }
+    }
+}
+
+test "asking the owner can be the recommended one" {
+    provide { std.sys.Host } {
+        let card = with_part(r#""option": "A""#, r#""option": "C""#)
+        assert (card_question(std.json.decode(card)?)?).recommended == 2
+    }
+}
+
+test "the saved shape is the card's own" {
+    provide { std.sys.Host } {
+        let saved = std.json.encode(card_question(std.json.decode(whole_card())?)?)
+        assert saved.contains(r#"{"title":"Orders","from":"https://example.com/1","image":"/pictures/0a1b2c3d.png"}"#)
+        assert saved.contains(r#"{"label":"Hide it","detail":"As the ticket says.","html":"<i>none</i>"}"#)
+        let read: Question = std.json.decode(saved)?
+        assert read.sources.len() == 2
+    }
+}
+
+test "a link reads as its label" {
+    provide { std.sys.Host } {
+        std.test.assert_eq("plain", plain("see [the **frame**](https://a.b/c) and [this], `x`"), "see the frame and [this], x")
+        std.test.assert_eq("open", plain("a [b](c"), "a [b](c")
+    }
+}
+
+test "a part that is missing or of the wrong kind is told in plain words" {
+    provide { std.sys.Host } {
+        std.test.assert_eq("missing", refused("{}"), "card: missing field `question`")
+        std.test.assert_eq("wrong kind", refused(with_part(r#""disagree": true"#, r#""disagree": "yes""#)), "card: `disagree` must be true or false")
+        std.test.assert_eq("no object", refused("5"), "card: expected an object at byte 0")
+    }
+}
+
+test "a source keeps one exhibit, and a context item is one" {
+    provide { std.sys.Host } {
+        let quote = r#""quote": "The total is hidden.""#
+        let two = card_question(std.json.decode(with_part(quote, r#""quote": "q", "image": "/pictures/0a1b2c3d.png""#))?)?
+        assert two.sources[1].exhibit.image is .Some(_) && two.sources[1].exhibit.quote is .None
+        std.test.assert_eq("wrong kind", refused(with_part(quote, r#""image": 5"#)), "card: a source shows nothing: a picture, or a short quote")
+        let null = card_question(std.json.decode(with_part(quote, r#""json": null"#))?)?
+        std.test.assert_eq("null", null.sources[1].exhibit.code, .Some("null"))
+        let owner = r#""owner": "designer""#
+        std.test.assert_eq("one", refused(with_part(owner, r#""context": [{"quote": "q"}]"#)), "accepted")
+        let told = "card: a context item is one exhibit and nothing else: code, diff, html, image, json, quote, table"
+        std.test.assert_eq("two", refused(with_part(owner, r#""context": [{"quote": "q", "code": "c"}]"#)), told)
+    }
+}

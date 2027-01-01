@@ -1,0 +1,351 @@
+// What is on screen, and how each thing the user or the server does changes it.
+namespace page
+
+@derive(Copy, std.Json, std.Eq)
+@std.Json(rename_all: "lowercase")
+pub enum Connection { Connecting, Connected, Lost }
+
+/// The run has a tab of its own on a phone only. A wide window always shows it.
+@derive(Copy, std.Json, std.Eq, std.Ord)
+@std.Json(rename_all: "lowercase")
+pub enum Tab { Inbox, Run, Decisions, Findings, Merge }
+
+@derive(Copy, std.Json, std.Eq)
+@std.Json(rename_all: "lowercase")
+pub enum Menu { Runs, Settings }
+
+/// Which way the picked tab lies from the one before it.
+@derive(Copy, std.Json, std.Eq)
+@std.Json(rename_all: "lowercase")
+pub enum Side { None, Left, Right }
+
+pub struct PastRun { pub id: str, pub state: State }
+
+/// What to do once the server took a post.
+pub enum After {
+    Nothing
+    Answered { id: str }
+    PassedOn { id: str }
+    Ruled { draft: str }
+    Revised { id: str }
+    ProfilesSaved
+}
+
+/// One thing the browser has to do, since Blood in a page reaches neither the network nor the window.
+@derive(std.Json, std.Eq)
+pub struct Effect {
+    @std.Json(rename: "do")
+    pub kind: str = ""
+    @std.Json(omit_empty)
+    pub path: str = ""
+    @std.Json(omit_empty)
+    pub body: str = ""
+    @std.Json(omit_empty)
+    pub id: str = ""
+    @std.Json(omit_empty)
+    pub text: str = ""
+    @std.Json(omit_empty)
+    pub icon: str = ""
+    pub token: u64 = 0
+}
+
+/// Something that happened in the browser. `kind` is the word in an element's `data-do`, or one the host sends itself.
+@derive(std.Json, std.Eq)
+pub struct Event {
+    pub kind: str = ""
+    pub id: str = ""
+    pub value: str = ""
+    pub ok: bool = false
+    pub token: u64 = 0
+    pub now: i64 = 0
+    pub shifts: Vec<Shift> = []
+}
+
+pub struct App {
+    pub live: Option<State> = .None
+    /// The past run on screen, or none while the live one is.
+    pub past: Option<PastRun> = .None
+    pub runs: Vec<RunListing> = []
+    pub connection: Connection = .Connecting
+    /// What went wrong with the last thing the user did, or empty.
+    pub problem: str = ""
+    pub clock: Clock = Clock {}
+    /// Whether the page is one column, with its tabs along the bottom edge.
+    pub stacked: bool = false
+    priv chosen_tab: Tab = .Inbox
+    pub side: Side = .None
+    /// The ticket whose story is open, or empty.
+    pub open_ticket: str = ""
+    /// The id the address points at: a toast opens the page at its question.
+    priv target: str = ""
+    /// None until the user or the address picks one.
+    priv chosen_question: Option<str> = .None
+    /// The decision whose form is open, or empty, and the answer picked in it.
+    pub changing: str = ""
+    pub picked: Option<str> = .None
+    /// The question just answered here, until the user looks at something else.
+    pub answered: str = ""
+    /// The question last answered or passed on. It stays on screen until the server says so.
+    priv handled: str = ""
+    /// Set once the user opened a question or answered the one before it, never by the server.
+    priv will_focus: bool = false
+    pub menu: Option<Menu> = .None
+    /// The session whose command was last copied, and what became of it.
+    pub copied: str = ""
+    pub copied_word: str = ""
+    /// What is typed but not sent yet, by the name of its text box.
+    priv drafts: Map<str, str> = Map.new()
+    priv posts: Map<u64, After> = Map.new()
+    priv last_token: u64 = 0
+    priv effects: Vec<Effect> = []
+    /// What the browser was last told, so it is told again only after a change.
+    priv said: Said = Said {}
+}
+
+@derive(std.Eq)
+priv struct Said { view: str = "", shown: str = "", is_target: bool = false, title: str = "", waits: bool = false, theme: str = "" }
+
+pub fn App.tab(a: App) -> Tab { if a.chosen_tab is .Run && !a.stacked { .Inbox } else { a.chosen_tab } }
+
+/// Whether the run fills the whole page, on a phone.
+pub fn App.is_run_only(a: App) -> bool { a.tab() is .Run && a.open_ticket.is_empty() }
+
+pub fn App.draft(a: App, name: str) -> str { a.drafts.get(name) ?? "" }
+
+priv fn on_screen(a: App) -> Option<view State> {
+    match a.past { .Some(past) => .Some(past.state), .None => match a.live { .Some(live) => .Some(live), .None => .None } }
+}
+
+/// The one question drawn in full: the picked one, else the one that waited longest.
+pub fn App.open_question(a: App, s: State) -> str {
+    if a.chosen_question is .Some(chosen) && s.questions.any({ q => q.id == chosen && q.is_open() }) { return chosen.clone() }
+    match s.questions.find_index({ q => q.is_for_user() }) { .Some(at) => s.questions[at].id.clone(), .None => "" }
+}
+
+priv fn App.show_tab(mut a: App, next: Tab) {
+    let before = a.tab()
+    if next != before { a.side = if next < before { .Left } else { .Right } }
+    a.chosen_tab = next
+    a.will_focus = false
+    a.open_ticket = ""
+    a.changing = ""
+    a.answered = ""
+}
+
+priv fn App.show_question(mut a: App, id: str) {
+    a.show_tab(.Inbox)
+    a.chosen_question = .Some(id.clone())
+    a.target = id.clone()
+    a.will_focus = true
+}
+
+/// Opens the question that waited longest, now that this one is off the user's hands.
+priv fn App.show_next(mut a: App, done: str) {
+    a.chosen_question = .None
+    a.target = ""
+    a.handled = done.clone()
+    a.will_focus = match on_screen(a) { .Some(s) => s.questions.any { q => q.is_for_user() && q.id != done }, .None => false }
+}
+
+/// Opens the form that changes a decision, or closes it when the id is empty.
+priv fn App.show_change(mut a: App, id: str) {
+    a.show_tab(.Decisions)
+    a.changing = id.clone()
+    a.picked = .None
+    if !id.is_empty() { a.effects.push(Effect { kind: "focus", id: "change-title" }) }
+}
+
+priv fn App.close_change(mut a: App, id: str) {
+    a.drafts.insert("change $id", "")
+    a.show_change("")
+    a.effects.push(Effect { kind: "focus", id: "change-$id" })
+}
+
+priv fn App.show_live(mut a: App) {
+    a.past = .None
+    a.show_tab(.Inbox)
+}
+
+/// Opens what the address names: a ticket's story, or a question wherever it is now.
+priv fn App.follow_address(mut a: App, hash: str) {
+    a.target = hash.clone()
+    if hash.is_empty() { return }
+    if hash.starts_with("t-") {
+        a.open_ticket = hash[2..hash.len()].clone()
+        return
+    }
+    let is_answered = match a.live { .Some(s) => s.decisions.any { d => d.id == hash }, .None => false }
+    a.show_tab(if is_answered { .Decisions } else { .Inbox })
+    a.chosen_question = .Some(hash.clone())
+}
+
+priv fn App.post<T: std.Json>(mut a: App, path: str, body: T, move then: After) {
+    a.last_token += 1
+    a.posts.insert(a.last_token, move then)
+    a.effects.push(Effect { kind: "post", path: path.clone(), body: std.json.encode(body), token: a.last_token })
+}
+
+@derive(std.Json) priv struct AnswerPost { choice: str, note: str }
+@derive(Copy, std.Json) priv struct EmptyPost {}
+@derive(std.Json) priv struct RulePost { ticket: str, id: str, run: str, choice: str, note: str }
+@derive(std.Json) priv struct ThemePost { theme: str }
+@derive(Copy, std.Json) priv struct ToastsPost { toasts: bool }
+@derive(std.Json) priv struct ProfilesPost { profiles: Vec<str> }
+
+/// Sends a picked option with the typed note, or the typed text alone.
+priv fn App.answer(mut a: App, id: str, choice: str) {
+    let note = a.draft(id).trim()
+    if choice.is_empty() && note.is_empty() { return }
+    a.post("/api/questions/$id/answer", AnswerPost { choice: choice.clone(), note }, .Answered { id: id.clone() })
+}
+
+/// What the text box of a finding the user rules on is kept under, which also names the finding.
+pub fn Finding.draft_name(f: Finding) -> str { "rule ${f.ticket} ${f.run} ${f.id}" }
+
+priv fn App.rule(mut a: App, name: str, choice: str) {
+    let body: Option<RulePost> = .None
+    if a.live is .Some(s) && s.findings.find_index({ f => f.draft_name() == name }) is .Some(at) {
+        let f = s.findings[at]
+        body = .Some(RulePost { ticket: f.ticket.clone(), id: f.id.clone(), run: f.run.clone(), choice: choice.clone(), note: a.draft(name).trim() })
+    }
+    if body is .Some(rule) { a.post("/api/findings/rule", rule, .Ruled { draft: name.clone() }) }
+}
+
+priv fn App.revise(mut a: App, id: str) {
+    let .Some(choice) = a.picked.clone() else { return }
+    a.post("/api/decisions/$id/revise", AnswerPost { choice, note: a.draft("change $id").trim() }, .Revised { id: id.clone() })
+}
+
+pub const PROFILES_DRAFT: str = "profiles"
+
+/// Filled when it opens only, so an update from the server never replaces what is being typed.
+priv fn App.open_menu(mut a: App, menu: Menu) {
+    if a.live is .Some(s) { a.drafts.insert(PROFILES_DRAFT.clone(), std.text.join(s.profiles, "\n")) }
+    a.menu = .Some(menu)
+}
+
+priv fn App.show_run(mut a: App, id: str) {
+    a.menu = .None
+    if a.runs.any({ run => run.live && run.id == id }) {
+        a.show_live()
+    } else {
+        let part = ""
+        std.url.encode_component(mut part, id)
+        a.effects.push(Effect { kind: "get", path: "/api/runs?id=$part", text: "past", id: id.clone() })
+    }
+}
+
+priv fn App.posted(mut a: App, e: Event) {
+    let .Some(then) = a.posts.remove(e.token) else { return }
+    a.problem = if e.ok { "" } else { "That was not saved: ${e.value}" }
+    if !e.ok { return }
+    match then {
+        .Nothing => {}
+        .Answered { id } => {
+            a.drafts.insert(id.clone(), "")
+            a.show_next(id)
+            a.answered = id.clone()
+        }
+        .PassedOn { id } => a.show_next(id)
+        .Ruled { draft } => a.drafts.insert(draft.clone(), "")
+        .Revised { id } => a.close_change(id)
+        .ProfilesSaved => { a.menu = .None }
+    }
+}
+
+priv fn tab_named(name: str) -> Tab {
+    match name { "run" => .Run, "decisions" => .Decisions, "findings" => .Findings, "merge" => .Merge, _ => .Inbox }
+}
+
+pub fn App.on(mut a: App, e: Event) {
+    match e.kind {
+        "clock" => { a.clock = Clock { now: e.now, shifts: e.shifts.clone() } }
+        "now" => { a.clock.now = e.now }
+        "stacked" => { a.stacked = e.ok }
+        "connection" => { a.connection = if e.ok { .Connected } else { .Lost } }
+        "address" => a.follow_address(e.id)
+        "posted" => a.posted(e)
+        "unread" => if e.value == "past" { a.problem = "Could not open the run ${e.id}." } else { a.runs = [] }
+        "draft" => a.drafts.insert(e.id.clone(), e.value.clone())
+        "tab" => a.show_tab(tab_named(e.id))
+        "question" => a.show_question(e.id)
+        "answer" => a.answer(e.id, e.value)
+        "pass" => a.post("/api/questions/${e.id}/pass", EmptyPost {}, .PassedOn { id: e.id.clone() })
+        "rule" => a.rule(e.id, e.value)
+        "change" => a.show_change(e.id)
+        "keep" => a.close_change(e.id)
+        "pick" => { a.picked = .Some(e.value.clone()) }
+        "revise" => a.revise(e.id)
+        "ticket" => { a.open_ticket = e.id.clone() }
+        "see" => a.effects.push(Effect { kind: "glide", id: e.id.clone() })
+        "live" => a.show_live()
+        "dismiss" => { a.problem = "" }
+        "runs" => if a.menu is .Some(.Runs) { a.menu = .None } else { a.open_menu(.Runs) }
+        "settings" => if a.menu is .Some(.Settings) { a.menu = .None } else { a.open_menu(.Settings) }
+        "close" => { a.menu = .None }
+        "show-run" => a.show_run(e.id)
+        "theme" => a.post("/api/settings", ThemePost { theme: e.id.clone() }, .Nothing)
+        "popups" => if a.live is .Some(s) {
+            let toasts = !s.toasts
+            a.post("/api/settings", ToastsPost { toasts }, .Nothing)
+        }
+        "profiles" => {
+            let folders = [line.trim() for line in a.draft(PROFILES_DRAFT).split("\n") if !line.trim().is_empty()]
+            a.post("/api/settings", ProfilesPost { profiles: folders }, .ProfilesSaved)
+        }
+        "copied" => {
+            a.copied = e.id.clone()
+            a.copied_word = if e.ok { "copied" } else { "copy failed" }
+        }
+        _ => {}
+    }
+}
+
+/// The live state, as the server last sent it. A new run changes the list of runs too.
+pub fn App.take_state(mut a: App, move s: State) {
+    let run_id = match s.run { .Some(run) => run.id.clone(), .None => "" }
+    let is_new = match a.live {
+        .Some(before) => (match before.run { .Some(run) => run.id.clone(), .None => "" }) != run_id
+        .None => true
+    }
+    let is_first = a.live is .None
+    a.live = .Some(move s)
+    if is_new { a.effects.push(Effect { kind: "get", path: "/api/runs", text: "runs" }) }
+    // The address names a question or a ticket, so it means nothing before the first state.
+    if is_first { a.effects.push(Effect { kind: "address" }) }
+}
+
+/// A past run changes no more, so it is read once.
+pub fn App.take_past(mut a: App, id: str, move state: State) {
+    a.past = .Some(PastRun { id: id.clone(), state: move state })
+    a.show_tab(.Decisions)
+}
+
+/// What the browser has to do, now that everything that happened is known.
+pub fn App.take_effects(mut a: App) -> Vec<Effect> {
+    let now = Said { view: "${word(a.tab())} ${a.open_ticket}", theme: a.said.theme.clone() }
+    if on_screen(a) is .Some(s) {
+        if a.tab() is .Inbox && a.open_ticket.is_empty() { now.shown = a.open_question(s) }
+        now.title = window_title(s, a.past is .Some(_))
+        now.waits = s.waiting() > 0
+    }
+    if a.live is .Some(live) { now.theme = live.theme.clone() }
+
+    now.is_target = !now.shown.is_empty() && now.shown == a.target
+
+    let told: Vec<Effect> = []
+    // Another view starts at its top, whether the column scrolls or the whole page does.
+    if now.view != a.said.view { told.push(Effect { kind: "top" }) }
+    if now.title != a.said.title || now.waits != a.said.waits {
+        told.push(Effect { kind: "title", text: now.title.clone(), icon: favicon(now.waits) })
+    }
+    if now.theme != a.said.theme { told.push(Effect { kind: "theme", text: now.theme.clone() }) }
+    if now.is_target && (now.shown != a.said.shown || !a.said.is_target) { told.push(Effect { kind: "show", id: now.shown.clone() }) }
+    if a.will_focus && !now.shown.is_empty() && a.handled != now.shown {
+        a.will_focus = false
+        told.push(Effect { kind: "focus", id: "ask-${now.shown}" })
+    }
+    a.said = move now
+    told.append_move(std.mem.replace(mut a.effects, []))
+    told
+}

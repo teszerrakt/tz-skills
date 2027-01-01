@@ -1,7 +1,7 @@
 name: Command center
 
 # Checks the page and the server, and builds the binary for every machine. On main it also releases the
-# binary, once per version in server/Cargo.toml; ship-ui.ts downloads the release with that number.
+# binary, once per version in server-blood/package.blood; ship-ui.ts downloads the release with that number.
 on:
   pull_request:
     paths: [ship-epic/command-center/**, .github/workflows/command-center.yml]
@@ -12,6 +12,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # The version both package.blood files pin.
+  BLOOD_VERSION: 0.0.28
+  BLOOD_INSTALL: https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install
+
 defaults:
   run:
     shell: bash
@@ -20,53 +25,71 @@ defaults:
 jobs:
   page:
     runs-on: ubuntu-latest
+    # A job's defaults replace the ones above whole, so the shell is named again.
     defaults:
       run:
-        working-directory: ship-epic/command-center/web
+        shell: bash
+        working-directory: ship-epic/command-center/web-blood
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      - run: bun run check
-      - run: bun run build
+      # lld brings wasm-ld, which links the page.
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -yqq --no-install-recommends clang lld
+          curl -fsSL "$BLOOD_INSTALL/install.sh" | sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood check
+      - run: blood lint
+      - run: blood test
+      - run: bun build.ts
       - uses: actions/upload-artifact@v4
         with:
           name: page
-          path: ship-epic/command-center/web/dist
-
-  server:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ship-epic/command-center/server
-    steps:
-      - uses: actions/checkout@v4
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo test --locked
+          path: ship-epic/command-center/web-blood/dist
 
   binary:
     needs: page
     strategy:
+      fail-fast: false
       matrix:
         include:
           # musl links everything in, so one file runs on any distribution.
-          - { runner: ubuntu-latest, target: x86_64-unknown-linux-musl, built: ship-ui, asset: ship-ui-linux-x64 }
-          - { runner: macos-latest, target: aarch64-apple-darwin, built: ship-ui, asset: ship-ui-darwin-arm64 }
-          - { runner: windows-latest, target: x86_64-pc-windows-msvc, built: ship-ui.exe, asset: ship-ui-windows-x64.exe }
+          - { runner: ubuntu-latest, target: x86_64-unknown-linux-musl, asset: ship-ui-linux-x64 }
+          - { runner: macos-latest, target: aarch64-apple-darwin, asset: ship-ui-darwin-arm64 }
+          - { runner: windows-latest, target: x86_64-pc-windows-msvc, asset: ship-ui-windows-x64.exe }
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
-        working-directory: ship-epic/command-center/server
+        shell: bash
+        working-directory: ship-epic/command-center/server-blood
+    env:
+      # The defaults need a CPU with AVX2 and macOS 15. 14.4 is the oldest Blood can build for.
+      BLOOD_CPU: generic
+      MACOSX_DEPLOYMENT_TARGET: '14.4'
     steps:
       - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
       - uses: actions/download-artifact@v4
         with:
           name: page
-          path: ship-epic/command-center/web/dist
-      - run: rustup target add ${{ matrix.target }}
-      - run: cargo build --release --locked --target ${{ matrix.target }}
-      - run: cp target/${{ matrix.target }}/release/${{ matrix.built }} ${{ matrix.asset }}
+          path: ship-epic/command-center/web-blood/dist
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -yqq --no-install-recommends clang lld musl-dev
+      - if: runner.os != 'Windows'
+        run: |
+          curl -fsSL "$BLOOD_INSTALL/install.sh" | sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "$env:BLOOD_INSTALL/install.ps1" -OutFile "$env:RUNNER_TEMP/install.ps1"
+          & "$env:RUNNER_TEMP/install.ps1" -Version $env:BLOOD_VERSION -NoPathUpdate
+          "$env:LOCALAPPDATA\Programs\Blood\bin" >> $env:GITHUB_PATH
+      - run: bun embed.ts
+      - run: blood check
+      - run: blood lint
+      - run: blood test
+      - run: blood build --release --target ${{ matrix.target }} -o ${{ matrix.asset }}
       - name: The binary starts and serves its page
         env:
           SHIP_UI_DATA: ${{ runner.temp }}/ship-ui
@@ -75,14 +98,15 @@ jobs:
           ./${{ matrix.asset }} --version
           ./${{ matrix.asset }} questions
           curl --fail --silent http://127.0.0.1:4777/ | grep '<div id="app">'
+          curl --fail --silent --output /dev/null http://127.0.0.1:4777/page.wasm
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
-          path: ship-epic/command-center/server/${{ matrix.asset }}
+          path: ship-epic/command-center/server-blood/${{ matrix.asset }}
 
   release:
     if: github.event_name == 'push'
-    needs: [server, binary]
+    needs: binary
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -97,7 +121,7 @@ jobs:
           path: ship-epic/command-center/assets
       - name: Release this version, unless it is out already
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' server/Cargo.toml)
+          version=$(sed -n 's/^    version: "\(.*\)"$/\1/p' server-blood/package.blood)
           tag="command-center-v$version"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "$tag is out already"

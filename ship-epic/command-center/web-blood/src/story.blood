@@ -1,0 +1,96 @@
+// One ticket from start to finish: its session, its steps, its findings, and everything that happened.
+namespace page
+
+/// How an event looks by its kind. A kind not named here is an ordinary step.
+priv fn event_look(kind: str) -> (Shape, Tone) {
+    match kind {
+        "asked" => (.Ask, .You),
+        "decided" | "read" => (.Check, .None),
+        "changed" => (.Pencil, .None),
+        "usage-limit" | "gate-failed" => (.Alert, .Bad),
+        "done" => (.Check, .Ok),
+        "merged" => (.Pr, .Ok),
+        "finding" => (.Alert, .You),
+        "review" => (.List, .None),
+        _ => (.Pulse, .None),
+    }
+}
+
+priv fn event_row(a: App, e: TicketEvent) -> html.Html {
+    let look = event_look(e.kind)
+    let detail = if e.detail.is_empty() { html"" } else { html"<span class='small'>${e.detail}</span>" }
+    html"<div class='event'><div class='event-time tone-none'>${a.clock.time(e.at)}</div><div class='event-mark tone-${word(look.1)}'>${mark(look.0, 20)}</div><div class='event-body'><b class='event-text'>${e.text}</b>$detail</div></div>"
+}
+
+priv fn events(a: App, s: State, ticket: str) -> html.Html {
+    let rows = match s.events.get_view(ticket) { .Some(list) => [event_row(a, e) for e in list], .None => [] }
+    if rows.is_empty() { rows.push(html"<div class='summary'>Nothing recorded yet.</div>") }
+    html"<div><h2 class='label'>What happened</h2><div class='events'>$rows</div></div>"
+}
+
+priv fn links(t: Ticket) -> html.Html {
+    let pr = html""
+    if t.pr is .Some(own) {
+        pr = out_link(own.url, .Pr, "PR #${own.number}")
+    } else if t.worker is .Some(worker) && !worker.pr.is_empty() {
+        pr = out_link(worker.pr, .Pr, "PR")
+    }
+    html"$pr${if t.url.is_empty() { html"" } else { out_link(t.url, .Link, "Ticket") }}"
+}
+
+/// The question that stops the ticket, with the way to answer it.
+priv fn open_ask(s: State, ticket: str) -> html.Html {
+    for q in s.questions {
+        if q.is_for_user() && q.ticket == ticket {
+            return html"<div class='story-ask'><span class='story-ask-text'>${whole_ids(q.question)}</span>${button("btn-main story-ask-button", "question", q.id, "Answer")}</div>"
+        }
+    }
+    html""
+}
+
+priv fn session_lines(a: App, s: State, t: Ticket) -> html.Html {
+    let model = ""
+    let started = ""
+    if t.worker is .Some(worker) {
+        model = worker.model.clone()
+        if !worker.started_at.is_empty() { started = "started ${a.clock.time(worker.started_at)}, ${a.clock.ago(worker.started_at)} ago" }
+    }
+    let .Some(session) = s.sessions.get_view(t.id) else { return html"<div><div class='small'>${joined([model, started])}</div></div>" }
+    let ended = if session.status == "gone" { "session ended" } else { "" }
+    let line = if session.id.is_empty() { html"" } else { attach_line(a, session) }
+    let id = if session.session_id.is_empty() { html"" } else { html"<div class='mono story-session-id' title='${session.session_id}'>session ${session.session_id}</div>" }
+    html"<div><div class='small'>${joined([model, started, ended])}</div>$line$id</div>"
+}
+
+/// How far the ticket is, with the way to its last review.
+priv fn steps(t: Ticket) -> html.Html {
+    let text = t.step_text()
+    let title = if text.is_empty() { "No step yet" } else { "${text[0..text.floor_char_boundary(1)].upper()}${text[text.floor_char_boundary(1)..text.len()]}" }
+    let tone: Option<Tone> = .None
+    let see = html""
+    if t.review is .Some(review) {
+        tone = .Some(review.tone)
+        see = button("btn-bare btn-inline steps-see-review", "see", judge_id(t.id, review.by), "See what ${review.by} found")
+    }
+    html"<div class='stack'><h2 class='label'>$title</h2>${segments(t.step_tones(), tone)}$see</div>"
+}
+
+fn story(a: App, s: State, t: Ticket) -> html.Html {
+    let about = joined([t.id.clone(), if t.after.is_empty() { "" } else { "after ${t.after}" }])
+    let found = if s.is_reviewed(t.id) { html"<div class='stack'><h2 class='label'>Findings</h2>${judges(s, t.id)}</div>" } else { html"" }
+    html"""
+        <button type='button' class='press btn-base btn story-back' data-do='ticket' data-id=''>${icon(.Back)}Back</button>
+        <div class='sheet card arriving' data-key='story'>
+            <div class='stack'>
+                <div class='id-text small'>$about</div>
+                <h1 class='heading'>${t.name()}</h1>
+                <div class='facts small'>${status_text(t.status)}${links(t)}</div>
+            </div>
+            ${open_ask(s, t.id)}
+            ${session_lines(a, s, t)}
+            ${steps(t)}
+            $found
+            ${events(a, s, t.id)}
+        </div>
+        """
+}

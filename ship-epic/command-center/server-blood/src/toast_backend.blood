@@ -1,0 +1,105 @@
+// Shows a toast on the desktop. Every host's toast is a program with one contract
+// (docs/adr/0002-every-toast-is-its-own-process.md): it reads a JSON spec file and prints one answer line.
+namespace ship_ui
+
+@derive(std.Eq)
+pub enum Answered {
+    Choice { choice: str, note: str },
+    Open,
+    Later,
+    Timeout,
+}
+
+/// The program that shows this machine's toasts. Chosen once, when the server starts.
+@derive(Copy)
+pub enum Backend { WindowsCard, QmlCard, Notification }
+
+priv const LOOK_EVERY: u64 = 100_000_000
+priv const SIGTERM: i32 = 15
+
+/// The best one this machine can show, or None.
+pub fn Backend.available() -> Option<Backend> needs { std.sys.Env, std.sys.Fs } {
+    match Host.here() {
+        .Windows | .Wsl => if find_program("powershell.exe") is .Some(_) { .Some(.WindowsCard) } else { .None },
+        .LinuxDesktop => {
+            if can_show_card() { .Some(.QmlCard) } else if find_program("notify-send") is .Some(_) { .Some(.Notification) } else { .None }
+        }
+        .LinuxHeadless | .Mac => .None,
+    }
+}
+
+priv fn Backend.command(backend: Backend, spec: str, data_dir: str) -> std.sys.Command
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Refusal, std.sys.IoError }
+{
+    if backend is .WindowsCard {
+        let host = Host.here()
+        let script = host.path_for_desktop(card_on_disk(data_dir, "toast.ps1", windows_card())?)
+        let command = std.sys.command("powershell.exe")
+        // WPF needs a single-threaded apartment, hence -STA.
+        command.args = [
+            "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", script, "-Spec", host.path_for_desktop(spec),
+        ]
+        return command
+    }
+    let command = std.sys.command(std.sys.Process.self_path()?)
+    command.args = [if backend is .QmlCard { "toast-card" } else { "toast-notification" }, "--spec", spec.clone()]
+    command
+}
+
+/// Puts one toast up and waits for its answer. It comes down by itself once `settled` says it is.
+pub fn Backend.show(backend: Backend, toast: Toast, theme: Theme, data_dir: str, settled: || -> bool) -> Answered
+    needs { System } fails { Refusal }
+{
+    let spec = "${std.sys.temp_dir()}/ship-ui-toast-${short_id()?}.json"
+    defer std.sys.Fs.remove(spec) catch { std.sys.IoError { .. } => {} }
+    let printed = std.bytes.Bytes.new()
+    try {
+        std.sys.Fs.write(spec, std.bytes.of_str(spec_text(toast, theme)))?
+        let child = std.sys.spawn_io(backend.command(spec, data_dir)?, std.sys.SpawnOptions {
+            stdin: .Null, stdout: .Capture, stderr: .Null, own_group: false, reset_sigpipe: true,
+        })?
+        defer std.sys.IoChild.abort(move child)
+        let asked_to_close = false
+        loop {
+            let read: Option<u64> = try { .Some(child.read_stdout_within(mut printed, LOOK_EVERY)?) } catch {
+                std.sys.IoError { kind: .TimedOut, .. } => .None,
+                _ => ?
+            }
+            if read is .Some(0) { break }
+            if !asked_to_close && settled() {
+                asked_to_close = true
+                // The program takes its own toast down, which it cannot do when it is simply killed.
+                if std.os.target() is .Windows { break }
+                std.sys.Process.kill(child.pid().to_u64(), SIGTERM) catch { _ => { break } }
+            }
+        }
+    } catch {
+        std.sys.IoError { kind, .. } => { fail broken("could not show a toast: ${kind.message()}") }
+        Refusal { message, .. } => { fail broken("could not show a toast: $message") }
+    }
+    parse_answer(std.bytes.Bytes.into_str_lossy(move printed))
+}
+
+/// What the spec file holds: the toast's own fields, and the appearance to draw it in.
+/// Joined as text, since `flatten` takes a struct and a toast is an enum.
+priv fn spec_text(toast: Toast, theme: Theme) -> str {
+    let fields = std.json.encode(toast)
+    "${fields[0..fields.len() - 1]},\"theme\":${std.json.encode(theme)}}"
+}
+
+/// Reads the program's answer: "choice: <label>" and/or "text: <words>", or "open", "later", "timeout".
+priv fn parse_answer(printed: str) -> Answered {
+    let (choice, note, word): (str, str, str) = ("", "", "")
+    for raw in printed.lines() {
+        let line = trimmed(raw)
+        if line.starts_with("choice: ") {
+            choice = line.strip_prefix("choice: ") ?? ""
+        } else if line.starts_with("text: ") {
+            note = line.strip_prefix("text: ") ?? ""
+        } else if line == "open" || line == "later" {
+            word = line
+        }
+    }
+    if !choice.is_empty() || !note.is_empty() { return .Choice { choice, note } }
+    match word { "open" => .Open, "later" => .Later, _ => .Timeout }
+}

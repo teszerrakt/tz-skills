@@ -1,0 +1,67 @@
+// Which desktop this process can reach. Every OS-specific job looks itself up by host.
+namespace ship_ui
+
+@derive(Copy, std.Json, std.Eq)
+@std.Json(rename_all: "kebab-case")
+pub enum Host { Windows, Wsl, LinuxDesktop, LinuxHeadless, Mac }
+
+priv const HOSTS: str = "windows, wsl, linux-desktop, linux-headless, mac"
+
+priv struct Machine {
+    os: std.os.Os = .Linux,
+    kernel: str = "7.3.0-4-cachyos",
+    has_display: bool = false,
+    chosen: str = "",
+}
+
+pub fn Host.detect() -> Host needs { std.sys.Env, std.sys.Fs } fails { Refusal } {
+    host_of(Machine {
+        os: std.os.target(),
+        kernel: std.sys.Fs.read_text("/proc/sys/kernel/osrelease") ?? "",
+        // A claude started from an SSH shell or a service has no display to show anything on.
+        has_display: !env_or("WAYLAND_DISPLAY", env_or("DISPLAY", "")).is_empty(),
+        chosen: env_or("SHIP_UI_HOST", ""),
+    })?
+}
+
+/// The same for the parts that cannot report a bad `SHIP_UI_HOST`. `main` checks it first.
+pub fn Host.here() -> Host needs { std.sys.Env, std.sys.Fs } { Host.detect() ?? .LinuxHeadless }
+
+priv fn host_of(machine: Machine) -> Host fails { Refusal } {
+    if !machine.chosen.is_empty() {
+        return std.json.decode(std.json.encode(machine.chosen)) catch {
+            std.json.Bad { .. } => { fail bad_request("SHIP_UI_HOST must be one of: $HOSTS") }
+        }
+    }
+    match machine.os {
+        .Windows => .Windows,
+        .MacOs => .Mac,
+        .Linux | .Wasm => {
+            if machine.kernel.lower().contains("microsoft") { .Wsl } else if machine.has_display { .LinuxDesktop } else { .LinuxHeadless }
+        }
+    }
+}
+
+/// Under WSL a Windows program needs a Windows path; everywhere else a path is already right.
+pub fn Host.path_for_desktop(host: Host, path: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if host != .Wsl { return path.clone() }
+    match output_of("wslpath", ["-w", path.clone()], []) { .Some(printed) => printed.trim(), .None => path.clone() }
+}
+
+/// Opens the URL in the desktop's browser. Does nothing on a host without a desktop.
+pub fn open_url(url: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let host = Host.here()
+    let command = match host {
+        .LinuxHeadless => return,
+        .LinuxDesktop => std.sys.command("xdg-open"),
+        .Mac => std.sys.command("open"),
+        .Windows | .Wsl => std.sys.command("cmd.exe"),
+    }
+    if host is .Windows | .Wsl { command.args = ["/c", "start", ""] }
+    // cmd.exe refuses a WSL folder as its working directory, so it starts from the Windows drive.
+    if host == .Wsl { command.cwd = "/mnt/c" }
+    command.args.push(url.clone())
+    launch_detached(command) catch {
+        std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("could not open $url: ${kind.message()}")
+    }
+}

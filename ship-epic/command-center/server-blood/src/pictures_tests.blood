@@ -1,0 +1,28 @@
+namespace ship_ui
+
+test "a picture is copied and served from the copy" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        std.sys.Fs.make_dir_all("/cards")?
+        std.sys.Fs.write("/cards/a.PNG", b"bytes".to_vec())?
+        let card = keep_pictures(std.json.decode(r#"{"sources": [{"image": "a.PNG"}, {"quote": "x"}]}"#)?, "/cards", "/data")?
+        std.sys.Fs.remove("/cards/a.PNG")?
+
+        let sources = card.get("sources")?
+        let address = (sources.at(0)?).get("image")?
+        let name = (address.as_str_view() ?? "").strip_prefix("/pictures/")?
+        assert name.ends_with(".png")
+        assert read_picture("/data", name) is .Some(_)
+        assert read_picture("/data", "../state.json") is .None
+        assert read_picture("/data", "00000000.png") is .None
+    }
+}
+
+test "a missing picture or another kind of file is refused" {
+    provide { std.sys.MemFs, std.sys.Random.Live } {
+        for (image, reason) in [("gone.png", "could not copy"), ("state.json", "no picture")] {
+            let card: std.json.Value = std.json.decode("{\"options\": [{\"image\": \"$image\"}]}")?
+            let message = try { keep_pictures(card, "/cards", "/data")?; "kept" } catch { Refusal { message, .. } => message }
+            if !message.contains(reason) { std.test.fail_msg("wanted $reason, got $message") }
+        }
+    }
+}

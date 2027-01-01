@@ -1,0 +1,55 @@
+// The one live state, saved to state.json and pushed to every open page on each change.
+namespace ship_ui
+
+pub struct Store {
+    pub state: State,
+    /// The state as one line of JSON, made again after every save.
+    pub json: str,
+    /// Goes up with every save, so a listener can tell what it has already sent.
+    pub version: u64 = 1,
+    /// Event toasts waiting for their turn. Never saved.
+    pub toast_events: Vec<Toast> = [],
+    file: str,
+}
+
+pub fn Store.load(config: Config) -> Store needs { std.sys.Fs } fails { Refusal } {
+    let runs = config.runs_dir()
+    std.sys.Fs.make_dir_all(runs) catch { std.sys.IoError { .. } => { fail broken("could not make the data folder $runs") } }
+    let file = config.state_file()
+    let state = match read_json<State>(file, "a state file")? { .Some(saved) => saved, .None => State {} }
+    let json = std.json.encode(state)
+    Store { state, json, file }
+}
+
+/// Saves the changed state. The caller wakes whoever listens.
+pub fn Store.save(mut s: Store) needs { std.sys.Fs } fails { Refusal } {
+    write_json(s.file, s.state)?
+    s.json = std.json.encode(s.state)
+    s.version += 1
+}
+
+/// Written aside and renamed, so a crash mid-write never leaves half a file.
+pub fn write_json<T: std.Json>(file: str, value: T) needs { std.sys.Fs } fails { Refusal } {
+    std.sys.Fs.write_atomic(file, std.json.encode_pretty(value)) catch {
+        std.sys.IoError { kind, .. } => { fail broken("could not write $file: ${kind.message()}") }
+    }
+}
+
+/// A saved file, or None when there is none. `what` says what it should have been.
+pub fn read_json<T: std.Json>(file: str, what: str) -> Option<T> needs { std.sys.Fs } fails { Refusal } {
+    if !(std.sys.Fs.exists(file) ?? false) { return .None }
+    let text = read_file(file)?
+    try { .Some(read_saved(text)?) } catch { bad => { fail broken("$file is not $what: ${json_problem(bad)}") } }
+}
+
+pub fn read_file(file: str) -> str needs { std.sys.Fs } fails { Refusal } {
+    try { std.sys.Fs.read_text(file)? } catch {
+        std.sys.IoError { kind, .. } => { fail broken("could not read $file: ${kind.message()}") },
+        std.Malformed { .. } => { fail broken("$file is not text") },
+    }
+}
+
+pub fn short_id() -> str needs { std.sys.Random } fails { Refusal } {
+    let bytes = std.sys.Random.bytes(4) catch { _ => { fail broken("this machine gives no random numbers") } }
+    std.enc.hex_str(bytes)
+}

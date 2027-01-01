@@ -1,0 +1,119 @@
+namespace ship_ui
+
+priv fn asked(mut state: State) -> str needs { std.sys.Clock, std.sys.Random } fails { Refusal, std.json.Bad } {
+    ask(mut state, body(r#"{"ticket": "T-1", "question": "Decimals?", "recommended": 1, "options": ["No|reads 82.850.000", " Yes | reads a|b ", " |no label"]}"#)?)?
+}
+
+/// A whole card, as a session writes it, in a body that asks it for T-1.
+pub fn whole_card() -> str {
+    r#"{
+        "n": 7,
+        "question": "What does the `total` show?",
+        "why": "Closes TK-12. A frame and the ticket disagree.",
+        "disagree": true,
+        "sources": [
+            {"title": "Orders", "from": "https://example.com/1", "image": "/pictures/0a1b2c3d.png"},
+            {"title": "Ticket", "from": "TK-12", "quote": "The total is hidden."}
+        ],
+        "options": [
+            {"title": "Count the **visible** rows", "html": "<b>65</b>", "says": "It matches."},
+            {"title": "Hide it", "html": "<i>none</i>", "says": "As the ticket says."}
+        ],
+        "owner": "designer",
+        "recommend": {"option": "A", "because": "people filter for it"}
+    }"#
+}
+
+pub fn card_body() -> Fields fails { std.json.Bad } { body("{\"ticket\": \"T-1\", \"card\": ${whole_card()}}")? }
+
+test "an option is a label and what the user would see" {
+    provide { std.sys.Host } {
+        let state = State {}
+        asked(mut state)?
+        let options = state.questions[0].options
+        assert options.len() == 2
+        std.test.assert_eq("first", "${options[0].label}: ${options[0].detail}", "No: reads 82.850.000")
+        std.test.assert_eq("second", "${options[1].label}: ${options[1].detail}", "Yes: reads a|b")
+    }
+}
+
+test "asking stops the worker and the answer frees it" {
+    provide { std.sys.Host } {
+        let state = State {}
+        let id = asked(mut state)?
+        assert (state.workers.get("T-1")?).stopped is .Some(.Question)
+
+        answer_from_request(mut state, id, body(r#"{"choice": "Yes", "note": "on mobile"}"#)?)?
+        let worker = state.workers.get("T-1")?
+        assert worker.stopped is .None
+        std.test.assert_eq("doing", worker.doing, "Got your answer")
+        std.test.assert_eq("choice", state.decisions[0].choice, "Yes")
+        std.test.assert_eq("note", state.decisions[0].note, "on mobile")
+    }
+}
+
+test "a question passed on stays open and can still be answered" {
+    provide { std.sys.Host } {
+        let state = State {}
+        let id = ask(mut state, card_body()?)?
+        let passed = (pass_on(mut state, id)?).passed.get()?
+        std.test.assert_eq("to", passed.to, "designer")
+        assert state.questions[0].is_open() && !state.questions[0].is_for_user()
+        assert (state.workers.get("T-1")?).stopped is .Some(.Question)
+
+        answer_from_request(mut state, id, body(r#"{"choice": "Hide it"}"#)?)?
+        assert (state.workers.get("T-1")?).stopped is .None
+        assert (try pass_on(mut state, id)) is .Err(_)
+    }
+}
+
+test "a question that names nobody else cannot be passed on" {
+    provide { std.sys.Host } {
+        let state = State {}
+        let id = asked(mut state)?
+        assert (try pass_on(mut state, id)) is .Err(_)
+    }
+}
+
+test "typed words alone become the choice" {
+    provide { std.sys.Host } {
+        let state = State {}
+        let id = asked(mut state)?
+        answer_from_request(mut state, id, body(r#"{"note": "neither"}"#)?)?
+        std.test.assert_eq("choice", state.decisions[0].choice, "neither")
+        std.test.assert_eq("note", state.decisions[0].note, "")
+    }
+}
+
+test "a second answer is refused with the first one beside it" {
+    provide { std.sys.Host } {
+        let state = State {}
+        let id = asked(mut state)?
+        answer_from_request(mut state, id, body(r#"{"choice": "Yes"}"#)?)?
+        let .Err(refused) = (try answer_from_request(mut state, id, body(r#"{"choice": "No"}"#)?)) else { std.test.fail_msg("answered twice"); return }
+        assert refused.status == 409
+        assert refused.body().starts_with(r#"{"error":"already answered","answer":{"choice":"Yes""#)
+        assert state.decisions.len() == 1
+    }
+}
+
+test "the orchestrator's answers are numbered within their run" {
+    provide { std.sys.Host } {
+        let state = State {}
+        let numbers: Vec<str> = []
+        for run in ["one", "one", "two"] {
+            let id = ask(mut state, body("{\"question\": \"Go?\", \"run\": \"$run\"}")?)?
+            let answer = answer_from_request(mut state, id, body(r#"{"choice": "Yes", "as": "orchestrator"}"#)?)?
+            numbers.push(answer.dn ?? "none")
+        }
+        std.test.assert_eq("numbers", std.text.join(numbers, " "), "D1 D2 D1")
+    }
+}
+
+test "the orchestrator's own question makes no worker" {
+    provide { std.sys.Host } {
+        let state = State {}
+        ask(mut state, body(r#"{"question": "Merge now?"}"#)?)?
+        assert state.workers.is_empty()
+    }
+}

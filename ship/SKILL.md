@@ -108,7 +108,7 @@ B — Yes: reads `82.850.000,00`, as the currency master seeds it
 ✨ Recommendation: B — the master owns this
 ```
 
-**Show every source that disagrees**, labelled and linked: a frame as its own cropped picture, text and code as a short quote. One source out of a conflict reads as the question itself. When someone else owns the answer, the last option is `Ask the <role>`, such as `Ask the designer`. Picking it leaves the question open: the run stays at this gate and goes on when the answer comes.
+**Show every source that disagrees**, labelled and linked: a frame as its own cropped picture, text and code as a short quote. One source out of a conflict reads as the question itself. When someone else owns the answer, the last option is `Ask stakeholder`, and its text names the role. Picking it leaves the question open: the run stays at this gate and goes on when the answer comes.
 
 At most four questions. **The questions close the reply, with nothing after them**, not even what happens once they are answered: a reader looks at the end of a reply, and text below reads as more explanation. A conflict a precedence rule already settles is **not** a question: resolve it silently and record it with its rule. A settled conflict in the section trains the reader to skim it.
 
@@ -229,15 +229,15 @@ Done when every claim the body will make has a step behind it, and every step is
 
 ### 11. Write the PR body
 
-Write the body to the sections `## Delivery` allows, in that order, carrying the shots from step 10, any clip or backend proof table from step 10b, the step-1 decisions, the out-of-scope findings from step 8, every finding refused in steps 5 and 8, and any `UNASSERTED` or `UNOBSERVED` state.
+Write the body to the sections `## Delivery` allows, in that order, carrying the link to the `Proof` artifact (the shots from step 10, any clip, wire log or backend proof table from step 10b), the step-1 decisions, the out-of-scope findings from step 8, every finding refused in steps 5 and 8, and any `UNASSERTED` or `UNOBSERVED` state.
 
-**Read [`references/pr-body.md`](references/pr-body.md) before writing it**: the `Refused:` line, uploading every artifact offered as proof, the word aim, and CodeRabbit's shape.
+**Read [`references/pr-body.md`](references/pr-body.md) before writing it**: the `Refused:` line, publishing the proof as a pull request artifact, the word aim, and CodeRabbit's shape.
 
 Write the body through the config's write path and **read the body back to prove it changed** — a write can report success and silently leave the body untouched.
 
 The PR stays a draft. Step 12 promotes it once 11b has written the follow-ups, so the body is final before anything reviews it.
 
-Done when the re-read body matches what you wrote.
+Done when the re-read body matches what you wrote, and the `Proof` artifact it links to opens with every file in it.
 
 ### 11b. The follow-ups, in a shape someone can rule on
 

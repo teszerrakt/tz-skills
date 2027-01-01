@@ -1,0 +1,55 @@
+namespace ship_ui
+
+priv fn toast_of(mut state: State, stopped: str) -> str needs { std.sys.Clock } fails { Refusal, std.json.Bad } {
+    let recorded = record_status(mut state, body("{\"ticket\": \"T-1\", \"stopped\": \"$stopped\"}")?)?
+    match recorded.toast {
+        .Some(.Stop { shows: event }) => "stop: ${event.title}",
+        .Some(.Good { shows: event }) => "good: ${event.title}",
+        .Some(_) => "another",
+        .None => "none",
+    }
+}
+
+test "a status keeps what it leaves out" {
+    provide { std.sys.Host } {
+        let state = State {}
+        let first = body(r#"{"ticket": "T-1", "step": "3/12", "model": "Opus", "pr": "https://github.com/a/b/pull/1"}"#)?
+        let _ = record_status(mut state, first)?
+        let _ = record_status(mut state, body(r#"{"ticket": "T-1", "doing": "tests"}"#)?)?
+        let worker = state.workers.get("T-1")?
+        std.test.assert_eq("worker", "${worker.step} ${worker.model} ${worker.doing}", "3/12 Opus tests")
+    }
+}
+
+test "the same status twice is one event" {
+    provide { std.sys.Host } {
+        let state = State {}
+        for _ in 0..2 { let _ = record_status(mut state, body(r#"{"ticket": "T-1", "step": "3/12", "doing": "tests"}"#)?)? }
+        assert (state.events.get("T-1")?).len() == 1
+    }
+}
+
+test "only a stop worth seeing makes a toast" {
+    provide { std.sys.Host } {
+        let state = State {}
+        std.test.assert_eq("gate", toast_of(mut state, "gate-failed")?, "stop: A check failed")
+        std.test.assert_eq("done", toast_of(mut state, "done")?, "good: T-1 finished its steps")
+        std.test.assert_eq("review", toast_of(mut state, "review")?, "none")
+        std.test.assert_eq("working", toast_of(mut state, "")?, "none")
+    }
+}
+
+test "an unknown stop is refused with the list" {
+    provide { std.sys.Host } {
+        let state = State {}
+        let message = try { toast_of(mut state, "bored")? } catch { Refusal { message, .. } => message, std.json.Bad { .. } => "" }
+        assert message.contains("must be one of: question, waiting-slot, usage-limit")
+    }
+}
+
+test "every stop reason is in the list the refusal prints" {
+    for reason in STOP_REASONS.split(", ") {
+        let read: StopReason = std.json.decode("\"$reason\"")?
+        std.test.assert_eq("word", word(read), reason)
+    }
+}

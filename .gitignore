@@ -2,4 +2,3 @@ node_modules/
 .DS_Store
 *.log
 evals/results/
-ship-epic/command-center/server/target/

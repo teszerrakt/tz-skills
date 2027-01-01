@@ -1,0 +1,93 @@
+// Which Claude session works each ticket, read from `claude agents --json`.
+// Sessions are named after their ticket (ship-epic's spawn line); the orchestrator's name starts with the run id.
+namespace ship_ui
+
+priv const MAX_PROFILES: u64 = 8
+priv const ORCHESTRATOR: str = "orchestrator"
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+priv struct Agent {
+    id: Option<str> = .None,
+    session_id: Option<str> = .None,
+    name: Option<str> = .None,
+    /// An interactive session reports `status`, a background one `state`.
+    status: Option<str> = .None,
+    state: Option<str> = .None,
+    cwd: Option<str> = .None,
+    started_at: Option<f64> = .None,
+    /// Which profile listed it. Filled in here, under a name that claude does not print.
+    @std.Json(rename: "ship-ui profile")
+    profile: str = "",
+}
+
+priv fn expand_home(folder: str) -> str needs { std.sys.Env } {
+    if folder == "~" { return home() }
+    if folder.starts_with("~/") || folder.starts_with("~\\") { "${home()}/${folder[2..folder.len()]}" } else { folder.clone() }
+}
+
+/// Sets the Claude config folders to read sessions from. Each profile lists only its own sessions,
+/// and attach works only under the profile that owns the session.
+pub fn set_profiles(mut state: State, folders: Vec<std.json.Value>) needs { std.sys.Env, std.sys.Fs } fails { Refusal } {
+    let profiles: Vec<str> = []
+    for value in folders {
+        let folder = trimmed(cut(value, 200))
+        if folder.is_empty() || profiles.contains(folder) || profiles.len() == MAX_PROFILES { continue }
+        // Listing a folder that is not there would create it, as an empty profile.
+        if !(std.sys.Fs.exists(expand_home(folder)) ?? false) { fail bad_request("no such folder: $folder") }
+        profiles.push(folder)
+    }
+    state.profiles = profiles
+}
+
+/// Every profile's sessions, or None when one could not be read: then nothing says which of its sessions are gone.
+/// An empty profile means this server's own.
+pub fn list_agents(profiles: Vec<str>) -> Option<Vec<Agent>> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let all: Vec<Agent> = []
+    for profile in profiles {
+        let env: Vec<(str, str)> = if profile.is_empty() { [] } else { [("CLAUDE_CONFIG_DIR", expand_home(profile))] }
+        let printed = output_of("claude", ["agents", "--json"], env)?
+        let agents: Vec<Agent> = try { std.json.decode(printed)? } catch { std.json.Bad { .. } => { return .None } }
+        for agent in mut agents { agent.profile = profile.clone() }
+        all.append_move(agents)
+    }
+    .Some(all)
+}
+
+/// The ticket a session's name stands for, or the orchestrator.
+priv fn session_key(state: State, name: str) -> Option<str> {
+    if state.run is .Some(run) {
+        for planned in run.tickets {
+            if planned.ticket.eq_ignore_ascii_case(name) { return .Some(planned.ticket.clone()) }
+        }
+    }
+    for ticket in state.workers.keys_view() {
+        if ticket.eq_ignore_ascii_case(name) { return .Some(ticket.clone()) }
+    }
+    if name.lower().starts_with(state.run_id().lower()) { .Some(ORCHESTRATOR.clone()) } else { .None }
+}
+
+/// The run's sessions by ticket. One seen before that no profile lists any more is marked gone.
+pub fn matched_sessions(state: State, agents: Vec<Agent>) -> Map<str, Session> {
+    let next = state.sessions.clone()
+    next.for_each_mut { _, mut session => session.status = "gone" }
+    // Oldest first: a session resumed under another profile after a usage limit is the newer one, and wins.
+    let oldest_first = agents.clone()
+    oldest_first.sort_by { a, b =>
+        let (at_a, at_b) = (a.started_at ?? 0.0, b.started_at ?? 0.0)
+        if at_a < at_b { .Less } else if at_a > at_b { .Greater } else { .Equal }
+    }
+    for agent in oldest_first {
+        let name = agent.name.clone() ?? ""
+        let .Some(key) = session_key(state, name) else { continue }
+        next.insert(key, Session {
+            id: agent.id.clone() ?? "",
+            session_id: agent.session_id.clone() ?? "",
+            name,
+            status: agent.status.clone() ?? (agent.state.clone() ?? ""),
+            cwd: agent.cwd.clone() ?? "",
+            profile: agent.profile.clone(),
+        })
+    }
+    next
+}

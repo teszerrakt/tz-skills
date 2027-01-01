@@ -1,0 +1,45 @@
+// The command center for /ship-epic runs, in one binary: the server, its page, its toasts, and the commands
+// sessions call. ship-ui.ts downloads it and passes every command through.
+namespace ship_ui
+
+pub fn main() -> u8 {
+    provide { System, std.tasks.PoolTasks, tls.Disabled, http.LiteralLookup } {
+        let arguments = std.os.args()
+        try { dispatch(arguments)? } catch {
+            Refusal { message, .. } => {
+                std.sys.Stdio.eprintln("ship-ui: $message")
+                1
+            }
+        }
+    }
+}
+
+/// Runs what the arguments name and gives the exit code.
+priv fn dispatch(arguments: Vec<str>) -> u8
+    needs { System, std.tasks.Tasks, tls.Tls, http.HostLookup } fails { Refusal }
+{
+    let command = arguments.get(0) ?? ""
+    if command == "--version" && arguments.len() == 1 {
+        print_line(VERSION)
+        return 0
+    }
+    let config = Config.from_env()?
+    let spec = if arguments.len() == 3 && arguments[1] == "--spec" { arguments[2].clone() } else { "" }
+    if command == "serve" && arguments.len() == 1 {
+        serve(config)?
+    } else if command == "toast-card" && !spec.is_empty() {
+        show_card(spec, config.data_dir)?
+    } else if command == "toast-notification" && !spec.is_empty() {
+        show_notification(spec)?
+    } else if COMMANDS.find_index({ known => known == command }) is .Some(_) {
+        let _ = Host.detect()?
+        // The server is on this machine, which a client refuses to call unless told otherwise.
+        provide { http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+            run_command(command, arguments.view_of()[1..arguments.len()], config)?
+        }
+    } else {
+        std.sys.Stdio.eprintln("usage: ship-ui.ts ${std.text.join(COMMANDS.to_vec(), "|")} [--flags]")
+        return 2
+    }
+    0
+}
